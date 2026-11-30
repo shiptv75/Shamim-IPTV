@@ -35,7 +35,10 @@
     "MadaniTV",
     "PeaceTV",
     "TV ONE",
-    "Laliga HD"
+    "Laliga HD",
+    "Pakistan Women Vs Sri Lanka Women | Pakistan Women's tour of Sri Lanka, 2026 [ENGLISH]",
+    "Day 4 | ATP 250 - Mifel Tennis Open by Telcel Oppo 2026 [ENGLISH]",
+    "NorthEast United FC vs Punjab FC - MG Indian Super League 2026-27"
   ],
   "categories": [
     {
@@ -151,11 +154,19 @@
     "Ekhon": "Ekhon tv",
     "Willow": "Willow Sports",
     "A Sports HD": "A Sports"
-  
   },
   "updates": [
-    { "event": "T10", "channel": "Willow Sports" },
-    { "event": "Bangladesh VS West Indies", "channel": "T Sports" },
-    { "event": "Serie A", "channel": "ESPN" }
+    {
+      "event": "T10",
+      "channel": "Willow Sports"
+    },
+    {
+      "event": "Bangladesh VS West Indies",
+      "channel": "T Sports"
+    },
+    {
+      "event": "Serie A",
+      "channel": "ESPN"
+    }
   ]
 }

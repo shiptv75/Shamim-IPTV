@@ -20,6 +20,21 @@
   var RECENT_TAB = "__recent_favs__";
   var MAX_PROBES = 8;
 
+  // These three event links are permanently dead upstream. They are hidden
+  // from every homepage row (and from recents/favs) so no one waits on an OFF
+  // card that can never play. Kept here as IDs because the source playlists
+  // are third-party and regenerate the entries on every update.
+  var REMOVED_EVENT_IDS = [
+    "pakistan-women-vs-sri-lanka-women-pakistan-women-s-tour-of-sri-lanka-2026-english",
+    "day-4-atp-250-mifel-tennis-open-by-telcel-oppo-2026-english",
+    "northeast-united-fc-vs-punjab-fc-mg-indian-super-league-2026-27"
+  ];
+
+  function isRemovedEvent(ch) {
+    var id = ch && ch.id ? ch.id : "";
+    return REMOVED_EVENT_IDS.indexOf(id) !== -1;
+  }
+
   var LIVE_DEFS = [
     { name: "TapMad", url: typeof M3U_URL_TAPMAD !== "undefined" ? M3U_URL_TAPMAD : "https://gist.githubusercontent.com/albatr0ssss/3cff7a26be49b1d352c15f615067e7cd/raw/tapmad_bd.m3u", type: "m3u" },
     { name: "FanCode", url: typeof M3U_URL_FANCODE !== "undefined" ? M3U_URL_FANCODE : "https://raw.githubusercontent.com/sportlive18/Fancode-New-Auto-Update/refs/heads/main/fancode.m3u", type: "m3u" },
@@ -486,7 +501,7 @@
     else channels = loaded.get(section.key) || [];
 
     channels = channels.map(resolveMain).filter(function (ch) {
-      return ch && ch.sources && ch.sources.length;
+      return ch && ch.sources && ch.sources.length && !isRemovedEvent(ch);
     });
     section.channels = channels;
     if (cardObserver) {
