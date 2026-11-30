@@ -1520,8 +1520,10 @@ function setupPaneHeightSync() {
 function setChip(key) {
   currentChip = key;
   $$(".chip").forEach((c) => c.classList.toggle("active", c.dataset.key === key));
-  $("#searchInput").value = "";
-  $("#searchClear").classList.add("hidden");
+  const search = $("#searchInput");
+  if (search) search.value = "";
+  const searchClear = $("#searchClear");
+  if (searchClear) searchClear.classList.add("hidden");
   applyFilters();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -1680,7 +1682,8 @@ function renderGrid(list, grouped) {
 }
 
 function applyFilters() {
-  const q = $("#searchInput").value.trim().toLowerCase();
+  const search = $("#searchInput");
+  const q = search ? search.value.trim().toLowerCase() : "";
   // Everything downstream starts from the visible set, so off channels are gone
   // from the grid, from the category totals and from search results alike.
   const pool = visibleChannels();
@@ -1959,8 +1962,11 @@ function setupHomeButton() {
 }
 
 function setupSearch() {
+  // Search/source filtering was removed from the header. Keep this as a no-op
+  // so older cached HTML cannot break startup.
   const input = $("#searchInput");
   const clearBtn = $("#searchClear");
+  if (!input || !clearBtn) return;
   input.addEventListener("input", () => {
     clearBtn.classList.toggle("hidden", !input.value.trim());
     applyFilters();
@@ -1978,6 +1984,7 @@ function setupHelpDrawer() {
   const fab = $("#helpFab");
   const overlay = $("#helpOverlay");
   const closeBtn = $("#helpClose");
+  if (!fab || !overlay || !closeBtn) return;
   fab.addEventListener("click", () => overlay.classList.remove("hidden"));
   closeBtn.addEventListener("click", () => overlay.classList.add("hidden"));
   overlay.addEventListener("click", (e) => { if (e.target === overlay) overlay.classList.add("hidden"); });
