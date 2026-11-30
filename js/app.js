@@ -1318,17 +1318,11 @@ function enqueueProbe(chan, priority) {
 // background fixes that and is also what makes the channel counter honest — it
 // can only count channels that have been proven playable.
 function startStatusSweep() {
-  probeNativeBudget = 40;
-  const pending = CHANNELS.filter((c) => c.liveStatus === "checking" && !c._queued);
-  if (!pending.length) { updateScanProgress(); return; }
-  // Pinned first, then the visitor's favourites, then the rest in list order —
-  // so the channels someone is most likely to want appear soonest.
-  const favs = loadJSON(LS_FAV, []);
-  const rank = (c) => (c.isPinned ? 0 : favs.includes(c.id) ? 1 : 2);
-  pending.sort((a, b) => rank(a) - rank(b));
-  pending.forEach((c) => { c._queued = true; probeQueue.push(c); });
-  updateScanProgress();
-  runProbeQueue();
+  // The old sweep probed every channel at startup and showed a "checking
+  // 202/276" progress bar. That delayed the grid for everyone. Now channels
+  // load immediately from cache/source flags; only cards the visitor actually
+  // sees (or taps) are proven, through the existing IntersectionObserver.
+  return;
 }
 
 // Derived from live channel state rather than a running tally, so it can never
@@ -1340,15 +1334,8 @@ function scanStats() {
 }
 
 function updateScanProgress() {
-  const wrap = $("#scanProgress");
-  if (!wrap) return;
-  const { done, total } = scanStats();
-  if (!total || done >= total) { wrap.classList.add("hidden"); return; }
-  wrap.classList.remove("hidden");
-  const fill = $("#scanProgressFill");
-  if (fill) fill.style.width = Math.round((done / total) * 100) + "%";
-  const text = $("#scanProgressText");
-  if (text) text.textContent = `চ্যানেল যাচাই করা হচ্ছে… ${done}/${total}`;
+  // Progress UI removed — no-op kept so cached HTML cannot throw.
+  return;
 }
 
 function onStatusResolved() {
@@ -1361,18 +1348,9 @@ function onStatusResolved() {
 // its own; one that went down disappears. Skipped while the tab is in the
 // background so it never burns a visitor's data when nobody is looking.
 function startPeriodicRecheck() {
-  setInterval(() => {
-    if (document.hidden) return;
-    let revived = 0;
-    CHANNELS.forEach((c) => {
-      if (c.isOff) return;                  // source says it's down — authoritative
-      if (c.liveStatus === "checking" || c._queued) return;
-      if (getCachedStatus(c)) return;       // cached proof still fresh
-      c.liveStatus = "checking";
-      revived++;
-    });
-    if (revived) startStatusSweep();
-  }, RECHECK_INTERVAL);
+  // Disabled with the startup sweep. A card is re-proved when it becomes
+  // visible or when the visitor taps it, so nothing burns time in the background.
+  return;
 }
 
 function getStatusObserver() {
@@ -1401,7 +1379,9 @@ const LS_SHOW_OFF = "obiram_show_off_channels";
 let SHOW_OFF_CHANNELS = loadJSON(LS_SHOW_OFF, false) === true;
 
 function isChannelVisible(chan) {
-  return SHOW_OFF_CHANNELS || chan.liveStatus === "on";
+  // With the all-channel sweep gone, an unproven card must stay listed.
+  // Only a proven OFF (from cache or a fresh check) is hidden.
+  return SHOW_OFF_CHANNELS || chan.liveStatus !== "off";
 }
 function visibleChannels() {
   return CHANNELS.filter(isChannelVisible);
