@@ -545,28 +545,32 @@ function getFreshCachedPlaylists() {
 async function fetchOnePlaylist(sourceDef) {
   const { url, type, source } = sourceDef;
 
-  const tryProxy = async (wrap) => {
-    const res = await fetchWithTimeout(wrap(url), { cache: "no-store" });
-    if (!res.ok) throw new Error("bad status " + res.status);
-    if (type === "json") {
-      const data = await res.json();
-      const m3u = jsonPlaylistToM3U(data);
-      if (!m3u) throw new Error("empty json playlist");
-      return { source, text: m3u };
-    } else {
-      const text = await res.text();
-      if (!text || !(text.includes("#EXTM3U") || text.includes("#EXTINF"))) throw new Error("not m3u");
-      return { source, text };
+  // Try the proxies in order instead of all at once. Promise.any() leaves every
+  // losing fetch running, so five sources x five proxies = 25 simultaneous
+  // requests, most of them to public proxies that are slow or already dead.
+  // Sequential tries stop as soon as one works and free the connection pool.
+  for (const wrap of CORS_PROXIES) {
+    try {
+      const res = await fetchWithTimeout(wrap(url), { cache: "no-store" });
+      if (!res.ok) continue;
+      let result;
+      if (type === "json") {
+        const data = await res.json();
+        const m3u = jsonPlaylistToM3U(data);
+        if (!m3u) continue;
+        result = { source, text: m3u };
+      } else {
+        const text = await res.text();
+        if (!text || !(text.includes("#EXTM3U") || text.includes("#EXTINF"))) continue;
+        result = { source, text };
+      }
+      cachePlaylistResult(result.source, result.text);
+      return result;
+    } catch (e) {
+      // try the next proxy
     }
-  };
-
-  try {
-    const result = await Promise.any(CORS_PROXIES.map(tryProxy));
-    cachePlaylistResult(result.source, result.text);
-    return result;
-  } catch (e) {
-    return null; // every proxy for this source failed
   }
+  return null; // every proxy for this source failed
 }
 
 // Converts the HridoyTV-style JSON playlist (customChannels + wantedChannels
@@ -717,18 +721,25 @@ function getFreshCachedAdminConfig() {
 }
 
 async function fetchAdminConfig() {
-  const tryProxy = async (wrap) => {
-    const res = await fetchWithTimeout(wrap(ADMIN_CONFIG_URL), { cache: "no-store" });
-    if (!res.ok) throw new Error("bad status " + res.status);
-    return res.json();
-  };
-
-  try {
-    const data = await Promise.any(CORS_PROXIES.map(tryProxy));
-    applyAdminConfigData(data);
-    saveJSON(ADMIN_CONFIG_CACHE_KEY, { data, ts: Date.now() });
-  } catch {
-    // file missing or unreachable — just proceed with no pinned/hidden channels
+  // Sequential instead of Promise.any: avoids firing every public proxy at once.
+  let data = null;
+  for (const wrap of CORS_PROXIES) {
+    try {
+      const res = await fetchWithTimeout(wrap(ADMIN_CONFIG_URL), { cache: "no-store" });
+      if (!res.ok) continue;
+      data = await res.json();
+      break;
+    } catch {
+      // try the next proxy
+    }
+  }
+  if (data) {
+    try {
+      applyAdminConfigData(data);
+      saveJSON(ADMIN_CONFIG_CACHE_KEY, { data, ts: Date.now() });
+    } catch {
+      // malformed config — keep defaults
+    }
   }
 }
 
@@ -2339,7 +2350,7 @@ function openSplitChannel(chan) {
   const logo = $("#sp-logo-frame");
   if (logo) {
     logo.innerHTML = chan.logo
-      ? `<img src="${chan.logo}" style="max-width:100%;max-height:100%;object-fit:contain;" referrerpolicy="no-referrer" onerror="this.style.display='none'">`
+      ? `<img src="${chan.logo}" style="max-width:100%;max-height:100%;object-fit:contain;" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none'">`
       : `<i class="fa-solid fa-play" style="font-size:20px;color:var(--cv-primary);"></i>`;
   }
 
@@ -2524,7 +2535,7 @@ function spRenderFloatChList(query) {
     const item = document.createElement("div");
     item.className = "cv-float-ch-item" + (splitChannel && ch.id === splitChannel.id ? " active" : "");
     const logoHtml = ch.logo
-      ? `<img class="cv-float-ch-logo" src="${ch.logo}" referrerpolicy="no-referrer" onerror="this.style.display='none';this.nextSibling.style.display='block'"><div class="cv-float-ch-logo-ph" style="display:none"></div>`
+      ? `<img class="cv-float-ch-logo" src="${ch.logo}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none';this.nextSibling.style.display='block'"><div class="cv-float-ch-logo-ph" style="display:none"></div>`
       : `<div class="cv-float-ch-logo-ph"></div>`;
     item.innerHTML = `
       <span class="cv-float-ch-num">${idx + 1}</span>
@@ -3599,7 +3610,7 @@ function cvRenderFloatChList(query) {
     const item = document.createElement("div");
     item.className = "cv-float-ch-item" + (currentChannel && ch.id === currentChannel.id ? " active" : "");
     const logoHtml = ch.logo
-      ? `<img class="cv-float-ch-logo" src="${ch.logo}" referrerpolicy="no-referrer" onerror="this.style.display='none';this.nextSibling.style.display='block'"><div class="cv-float-ch-logo-ph" style="display:none"></div>`
+      ? `<img class="cv-float-ch-logo" src="${ch.logo}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none';this.nextSibling.style.display='block'"><div class="cv-float-ch-logo-ph" style="display:none"></div>`
       : `<div class="cv-float-ch-logo-ph"></div>`;
     item.innerHTML = `
       <span class="cv-float-ch-num">${idx + 1}</span>
@@ -3872,7 +3883,7 @@ function adminPlayChannel(ch) {
   const logoFrame = $("#adminLogoFrame");
   if (logoFrame) {
     logoFrame.innerHTML = ch.logo
-      ? `<img src="${adminEsc(ch.logo)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'">`
+      ? `<img src="${adminEsc(ch.logo)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none'">`
       : `<i class="fa-solid fa-play" style="font-size:20px;color:var(--cv-primary);"></i>`;
   }
 
