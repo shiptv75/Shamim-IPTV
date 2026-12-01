@@ -8,7 +8,7 @@ const M3U_URL_SHIPTV = "https://raw.githubusercontent.com/shiptv75/SHIPTV/refs/h
 const M3U_URL_TAPMAD = "https://gist.githubusercontent.com/albatr0ssss/3cff7a26be49b1d352c15f615067e7cd/raw/tapmad_bd.m3u";
 const M3U_URL_FANCODE = "https://raw.githubusercontent.com/sportlive18/Fancode-New-Auto-Update/refs/heads/main/fancode.m3u";
 const M3U_URL_FANCODE_BD = "https://raw.githubusercontent.com/srhady/Fancode-bd/refs/heads/main/main_playlist.json";
-const M3U_URL_SONYLIV = "https://srhady-sliv.hf.space/live.m3u";
+const M3U_URL_SONYLIV = "https://raw.githubusercontent.com/srhady/sonyliv_X_prime/refs/heads/main/live.m3u";
 
 const M3U_SOURCES = [
   { url: M3U_URL_SHIPTV, type: "m3u", source: "SHIPTV" },
@@ -53,6 +53,25 @@ function isProxyUrl(url) {
 let PROXY_SOURCES = new Set(["FanCode", "FanCode_BD", "TapMad", "SonyLiv"]);
 const PROXIED_URLS = new Set(); // raw stream URLs that came from a PROXY_SOURCES playlist
 
+// DASH streams carry their ClearKey kid/key in the M3U's #KODIPROP lines. Keep
+// that metadata beside the raw URL so the player, checker and probe can all use
+// it without changing the shape of a channel card.
+const DASH_META = new Map();
+const DASH_BLOB_CACHE = new Map();
+
+function rememberDashMeta(url, meta) {
+  if (!url || !meta || !Object.keys(meta).length) return;
+  DASH_META.set(url, { ...(DASH_META.get(url) || {}), ...meta });
+}
+function dashMetaFor(url) {
+  return DASH_META.get(url) || null;
+}
+function isDashUrl(url) {
+  const meta = dashMetaFor(url);
+  return /\.mpd(?:[?#]|$)/i.test(String(url || "")) ||
+    (meta && (meta.manifestType === "mpd" || meta.licenseType === "clearkey"));
+}
+
 // These hosts publish http:// streams without CORS headers. The Vercel proxy
 // rewrites their manifests AND segments through itself, so both probing and
 // playback work from an HTTPS page/WebView.
@@ -65,6 +84,9 @@ function needsAltProxy(url) {
 }
 
 function playbackUrl(url) {
+  // DASH CDNs already send CORS headers; our Cloudflare proxy blocks their
+  // host, and a proxied manifest would break every relative segment URL.
+  if (isDashUrl(url)) return url;
   if (PROXIED_URLS.has(url)) return proxyWrapStream(url);
   if (needsAltProxy(url)) return ALT_PROXY_BASE + encodeURIComponent(url);
   return url;
@@ -77,6 +99,146 @@ function realUrl(url) {
     }
   }
   return url;
+}
+
+// ---- DASH / ClearKey helpers ----
+// Kodi writes ClearKey keys as hex KID:KEY. EME wants unpadded base64url.
+function dashHexToB64u(hex) {
+  const h = String(hex || "").replace(/[^0-9a-f]/gi, "");
+  if (!h || h.length % 2) return "";
+  const bytes = new Uint8Array(h.length / 2);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(h.slice(i * 2, i * 2 + 2), 16);
+  let s = "";
+  bytes.forEach((b) => { s += String.fromCharCode(b); });
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+function dashClearKeys(license) {
+  const parts = String(license || "").split(":");
+  if (parts.length < 2) return null;
+  const kid = dashHexToB64u(parts[0]);
+  const key = dashHexToB64u(parts[1]);
+  return kid && key ? { [kid]: key } : null;
+}
+function dashXmlEscape(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+// Some SonyLIV MPDs advertise only Widevine/PlayReady even though the M3U
+// supplies a working ClearKey key. dash.js will not pick ClearKey unless the
+// manifest mentions it, so add that descriptor and an absolute BaseURL before
+// handing the manifest over. Blob URLs are cached: the manifest is tiny and
+// this avoids recreating (and forgetting to revoke) one per channel switch.
+async function dashResolvedSource(rawUrl) {
+  const meta = dashMetaFor(rawUrl) || {};
+  if (meta.licenseType !== "clearkey" || !meta.licenseKey) return { url: rawUrl, keys: null };
+  const keys = dashClearKeys(meta.licenseKey);
+  if (!keys) return { url: rawUrl, keys: null };
+
+  const cacheKey = rawUrl + "|" + meta.licenseKey;
+  if (DASH_BLOB_CACHE.has(cacheKey)) return DASH_BLOB_CACHE.get(cacheKey);
+
+  try {
+    const res = await fetch(rawUrl, { cache: "no-store" });
+    if (!res.ok) throw new Error("mpd http-" + res.status);
+    let text = await res.text();
+    if (!/<MPD\b/i.test(text)) throw new Error("not an MPD");
+
+    if (!/xmlns:clearkey=/i.test(text)) {
+      text = text.replace(/<MPD\b/, '<MPD xmlns:clearkey="http://dashif.org/guidelines/clearKey"');
+    }
+    const base = dashXmlEscape(new URL(".", rawUrl).href);
+    text = text.replace(/(<MPD\b[^>]*>)/, '$1<BaseURL serviceLocation="shamimiptv">' + base + "</BaseURL>");
+
+    const clearKeyTag = '<ContentProtection value="ClearKey1.0" schemeIdUri="urn:uuid:e2719d58-a985-b3c9-781a-b030af78d30e">' +
+      '<clearkey:Laurl Lic_type="EME-1.0">https://clearkey.invalid/launch</clearkey:Laurl></ContentProtection>';
+    text = text.replace(/(<AdaptationSet\b[^>]*>)/g, "$1" + clearKeyTag);
+
+    const out = { url: URL.createObjectURL(new Blob([text], { type: "application/dash+xml" })), keys };
+    DASH_BLOB_CACHE.set(cacheKey, out);
+    return out;
+  } catch {
+    return { url: rawUrl, keys };
+  }
+}
+
+// Shared dash.js loader for the main player, split view, Tools checker and
+// admin preview. Returns a small controller with destroy()/quality methods so
+// callers do not need to know how the MPD was prepared.
+function dashAttach(video, rawUrl, opts = {}) {
+  let stopped = false;
+  let player = null;
+  const controller = {
+    destroy() {
+      stopped = true;
+      if (player) { try { player.reset(); } catch {} }
+      player = null;
+    },
+    getRepresentations(kind) {
+      if (!player || typeof player.getRepresentationsByType !== "function") return [];
+      try { return player.getRepresentationsByType(kind) || []; } catch { return []; }
+    },
+    setAutoSwitchQualityFor(kind, on) {
+      if (!player || typeof player.updateSettings !== "function") return;
+      try { player.updateSettings({ streaming: { abr: { autoSwitchBitrate: { [kind]: !!on } } } }); } catch {}
+    },
+    setQualityFor(kind, idx) {
+      if (!player || typeof player.setRepresentationForTypeByIndex !== "function") return;
+      try {
+        this.setAutoSwitchQualityFor(kind, false);
+        player.setRepresentationForTypeByIndex(kind, idx);
+      } catch {}
+    },
+    seekToLive() {
+      if (!player) return;
+      try {
+        if (typeof player.seekToPresentationTime === "function") player.seekToPresentationTime();
+        else if (typeof player.seekToOriginalLive === "function") player.seekToOriginalLive();
+      } catch {}
+    },
+  };
+
+  if (!(window.dashjs && dashjs.MediaPlayer)) {
+    if (opts.onError) opts.onError("dash.js not loaded");
+    return controller;
+  }
+
+  dashResolvedSource(rawUrl).then((src) => {
+    if (stopped || !video) return;
+    player = dashjs.MediaPlayer().create();
+    if (src.keys) {
+      try { player.setProtectionData({ "org.w3.clearkey": { clearkeys: src.keys, priority: 1 } }); } catch {}
+    }
+    const E = dashjs.MediaPlayer.events || {};
+    const announceLevels = () => { if (!stopped && opts.onLevels) opts.onLevels(controller, player); };
+    if (E.STREAM_INITIALIZED) player.on(E.STREAM_INITIALIZED, announceLevels);
+    if (E.QUALITY_CHANGE_RENDERED) player.on(E.QUALITY_CHANGE_RENDERED, announceLevels);
+    if (E.PLAYBACK_STARTED) player.on(E.PLAYBACK_STARTED, () => { if (!stopped && opts.onPlaying) opts.onPlaying(); });
+    if (E.ERROR) player.on(E.ERROR, (e) => {
+      if (stopped || !opts.onError) return;
+      opts.onError(e && e.error ? e.error.message : "DASH error");
+    });
+    video.addEventListener("playing", () => { if (!stopped && opts.onPlaying) opts.onPlaying(); }, { once: true });
+    try { player.initialize(video, src.url, opts.autoPlay !== false); }
+    catch (e) { if (opts.onError) opts.onError(String(e && e.message || e)); }
+  }).catch((e) => {
+    if (!stopped && opts.onError) opts.onError(String(e && e.message || e));
+  });
+
+  return controller;
+}
+
+function dashFillQualitySelect(controller, sel) {
+  if (!sel || !controller) return;
+  const reps = controller.getRepresentations("video");
+  if (!reps || !reps.length) return;
+  sel.innerHTML = '<option value="-1">Auto</option>';
+  reps.forEach((r, i) => {
+    const opt = document.createElement("option");
+    opt.value = String(i);
+    opt.textContent = r.height ? r.height + "p" : (r.bitrate ? Math.round(r.bitrate / 1000) + " kbps" : "Level " + (i + 1));
+    sel.appendChild(opt);
+  });
+  sel.disabled = reps.length <= 1;
 }
 
 const CORS_PROXIES = [
@@ -104,6 +266,7 @@ let retryTimer = null;
 // ---- Player engine state (ported from Shamim IPTV Blogger theme) ----
 let activeHlsEngineInstance = null;
 let activeMpegtsInstance = null;
+let activeDashInstance = null;
 let currentStreamUrl = null;
 let cvCurrentEngine = "auto"; // 'auto' | 'hls' | 'mpegts' | 'native'
 let activeChannelIndex = -1;
@@ -126,6 +289,7 @@ let cvUserMuted = false;
 let splitChannel = null;
 let splitHlsInstance = null;
 let splitMpegtsInstance = null;
+let splitDashInstance = null;
 let splitServerIndex = 0;
 let splitStallTimer = null;
 
@@ -184,6 +348,7 @@ function parseSingleSourceRaw(text) {
   const lines = text.split(/\r?\n/);
   const raw = [];
   let pending = null;
+  let dashMeta = null;
 
   for (let ln of lines) {
     const line = ln.trim();
@@ -191,6 +356,7 @@ function parseSingleSourceRaw(text) {
 
     if (line.startsWith("#EXTINF")) {
       if (pending && pending.sources.length) raw.push(pending);
+      dashMeta = null;
 
       // The display name follows the LAST attribute's closing quote + comma
       // (e.g. ...group-title="Cricket",Actual Channel Name). Splitting on the
@@ -216,9 +382,23 @@ function parseSingleSourceRaw(text) {
         sources: [],
       };
     } else if (line.startsWith("#")) {
+      // DASH streams describe their engine and ClearKey keys here. Remember
+      // them against the URL that follows so every player path can decrypt.
+      const manifestType = line.match(/^#KODIPROP:inputstream\.adaptive\.manifest_type\s*=\s*(.+)$/i);
+      const licenseType = line.match(/^#KODIPROP:inputstream\.adaptive\.license_type\s*=\s*(.+)$/i);
+      const licenseKey = line.match(/^#KODIPROP:inputstream\.adaptive\.license_key\s*=\s*(.+)$/i);
+      if (manifestType || licenseType || licenseKey) {
+        dashMeta = {
+          ...(dashMeta || {}),
+          ...(manifestType ? { manifestType: manifestType[1].trim() } : {}),
+          ...(licenseType ? { licenseType: licenseType[1].trim() } : {}),
+          ...(licenseKey ? { licenseKey: licenseKey[1].trim() } : {}),
+        };
+      }
       continue;
     } else if (/^https?:\/\//i.test(line)) {
       if (!pending) pending = { name: "Unknown", logo: "", group: "অন্যান্য", isNew: false, isOff: false, sources: [] };
+      if (dashMeta) rememberDashMeta(line, dashMeta);
       pending.sources.push(line);
     }
   }
@@ -618,7 +798,7 @@ const LIVE_OFF_CACHE_TTL = 2 * 60 * 1000;
 // Bumped when the meaning of a cached result changes. Results written by the
 // old manifest-only checker are dropped on load, so no visitor inherits a
 // false ON from a previous version of this code.
-const LIVE_CACHE_VERSION = 5;
+const LIVE_CACHE_VERSION = 6;
 const RECHECK_INTERVAL = 2 * 60 * 1000; // 2 minutes (OFF links recover quickly)
 // How many channels are probed at once (each with up to two mirrors racing).
 // The probes are small ranged requests now, so this stays gentle while being
@@ -1033,12 +1213,85 @@ async function probeHlsChain(requestUrl, proxied) {
   return await probeMediaPlaylist(text, base, proxied);
 }
 
+function probeDashAttr(tag, name) {
+  const m = String(tag || "").match(new RegExp("\\b" + name + "\\s*=\\s*\"([^\"]+)\"", "i"));
+  return m ? m[1] : "";
+}
+function probeDashExpand(template, rep) {
+  return String(template || "")
+    .replace(/\$RepresentationID\$/g, rep.id || "")
+    .replace(/\$Bandwidth\$/g, rep.bandwidth || "")
+    .replace(/\$Number(?::0\d+d)?\$/g, String(rep.number || 0))
+    .replace(/\$Time\$/g, String(rep.time || rep.number || 0));
+}
+function probeDashPlans(text, base) {
+  const sets = [...String(text).matchAll(/<AdaptationSet\b([^>]*)>([\s\S]*?)<\/AdaptationSet>/gi)];
+  const plans = [];
+  sets.forEach((set) => {
+    const attrs = set[1] || "", inner = set[2] || "";
+    const tmplTag = (inner.match(/<SegmentTemplate\b[^>]*>/i) || [])[0] || "";
+    if (!tmplTag) return;
+    const initTemplate = probeDashAttr(tmplTag, "initialization");
+    const mediaTemplate = probeDashAttr(tmplTag, "media");
+    if (!initTemplate && !mediaTemplate) return;
+    const number = parseInt(probeDashAttr(tmplTag, "startNumber") || "1", 10) || 1;
+    const reps = [...inner.matchAll(/<Representation\b([^>]*)>/gi)].map((m) => m[1]);
+    reps.slice(0, 2).forEach((repTag) => {
+      const rep = {
+        id: probeDashAttr(repTag, "id"),
+        bandwidth: probeDashAttr(repTag, "bandwidth"),
+        number,
+      };
+      const resolve = (t) => { try { return new URL(probeDashExpand(t, rep), base).href; } catch { return ""; } };
+      plans.push({
+        video: /mimeType\s*=\s*"video\//i.test(attrs) && !/mimeType\s*=\s*"audio\//i.test(attrs),
+        initUrl: initTemplate ? resolve(initTemplate) : "",
+        mediaUrl: mediaTemplate ? resolve(mediaTemplate) : "",
+      });
+    });
+  });
+  return plans.sort((a, b) => (b.video ? 1 : 0) - (a.video ? 1 : 0));
+}
+
+// DASH proof: the manifest must be real and at least one of its fMP4 segments
+// must actually answer with media bytes. A 200 XML page alone is not enough.
+async function probeDashManifest(requestUrl, proxied, rawUrl) {
+  let res;
+  try {
+    res = await probeFetch(requestUrl, { timeoutMs: PROBE_MANIFEST_TIMEOUT });
+  } catch {
+    return { ok: false, reason: "network" };
+  }
+  if (!res.ok) return { ok: false, reason: "http-" + res.status };
+  const bytes = await probeReadBytes(res, PROBE_MAX_PLAYLIST_BYTES);
+  if (!bytes.length) return { ok: false, reason: "empty" };
+  const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  const plans = probeDashPlans(text, new URL(".", realUrl(requestUrl)).href);
+  if (!plans.length) return { ok: false, reason: "no-dash-segments" };
+
+  const meta = dashMetaFor(rawUrl);
+  if (meta && meta.licenseType === "clearkey" && !dashClearKeys(meta.licenseKey)) {
+    return { ok: false, reason: "no-clearkey" };
+  }
+
+  for (const plan of plans.slice(0, 4)) {
+    for (const u of [plan.mediaUrl, plan.initUrl].filter(Boolean)) {
+      const verdict = await probeSegmentBytes(probeRequestUrl(u, proxied), { encrypted: false });
+      if (verdict.ok) return { ok: true, kind: "dash", url: u };
+    }
+  }
+  return { ok: false, reason: "dash-segments-unreachable" };
+}
+
 // Entry point: decide whether one source URL is playable right now.
 async function probeUrlDeep(rawUrl) {
   const requestUrl = playbackUrl(rawUrl);
   const proxied = isProxyUrl(requestUrl);
   const target = realUrl(requestUrl);
 
+  if (isDashUrl(rawUrl) || /\.mpd(?:[?#]|$)/i.test(target)) {
+    return await probeDashManifest(requestUrl, proxied, rawUrl);
+  }
   if (/\.m3u8/i.test(target)) return await probeHlsChain(requestUrl, proxied);
 
   // Not an obvious playlist: sniff a small head of the response. This is what
@@ -2003,6 +2256,7 @@ function closePlayer() {
 function destroySplitPlayers() {
   if (splitHlsInstance) { try { splitHlsInstance.destroy(); } catch {} splitHlsInstance = null; }
   if (splitMpegtsInstance) { try { splitMpegtsInstance.destroy(); } catch {} splitMpegtsInstance = null; }
+  if (splitDashInstance) { try { splitDashInstance.destroy(); } catch {} splitDashInstance = null; }
   const v = $("#splitVideoNode");
   if (v) { try { v.pause(); v.removeAttribute("src"); v.load(); } catch {} }
 }
@@ -2021,6 +2275,7 @@ let spSeekFrac = 0;
 function destroySplitPlayers() {
   if (splitHlsInstance) { try { splitHlsInstance.destroy(); } catch {} splitHlsInstance = null; }
   if (splitMpegtsInstance) { try { splitMpegtsInstance.destroy(); } catch {} splitMpegtsInstance = null; }
+  if (splitDashInstance) { try { splitDashInstance.destroy(); } catch {} splitDashInstance = null; }
   const v = $("#splitVideoNode");
   if (v) { try { v.pause(); v.removeAttribute("src"); v.load(); } catch {} }
 }
@@ -2125,7 +2380,8 @@ function splitLoadServer(index) {
   }
 
   splitServerIndex = index;
-  const url = playbackUrl(chan.sources[index]);
+  const rawSource = chan.sources[index];
+  const url = playbackUrl(rawSource);
   const video = spVideoEl();
   if (!video) return;
 
@@ -2189,6 +2445,15 @@ function splitLoadServer(index) {
     video.play().catch(() => {});
   };
 
+  if (isDashUrl(realUrl(rawSource))) {
+    splitDashInstance = dashAttach(video, rawSource, {
+      autoPlay: true,
+      onPlaying: () => { $("#splitLoader")?.classList.remove("active"); },
+      onLevels: (ctl) => dashFillQualitySelect(ctl, $("#sp-quality-select")),
+      onError: () => { $("#splitLoader")?.classList.remove("active"); splitLoadServer(index + 1); },
+    });
+    return;
+  }
   if (isTsStream(url)) tryMpegts();
   else tryHls();
 
@@ -2340,6 +2605,14 @@ function spToggleFullscreen() {
 }
 
 function spSetQuality(val) {
+  if (splitDashInstance) {
+    const v = parseInt(val, 10);
+    splitDashInstance.setAutoSwitchQualityFor("video", v < 0);
+    if (v >= 0) splitDashInstance.setQualityFor("video", v);
+    const sel = $("#sp-quality-select");
+    spShowToast("Quality: " + (v < 0 ? "Auto" : (sel && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : "Level " + (v + 1))));
+    return;
+  }
   if (!splitHlsInstance) { spShowToast("এই স্ট্রিমে কোয়ালিটি নেই"); return; }
   splitHlsInstance.currentLevel = parseInt(val, 10);
   const sel = $("#sp-quality-select");
@@ -2350,6 +2623,13 @@ function spSetQuality(val) {
 function spGoLive() {
   const v = spVideoEl();
   if (!v) return;
+  if (splitDashInstance) {
+    splitDashInstance.seekToLive();
+    const btn = $("#sp-golive-btn");
+    if (btn) btn.style.display = "none";
+    spShowToast("● LIVE");
+    return;
+  }
   try {
     if (v.seekable && v.seekable.length > 0) {
       v.currentTime = v.seekable.end(v.seekable.length - 1) - 1;
@@ -2665,6 +2945,7 @@ function destroyExistingPlayers() {
   const video = $("#main-hybrid-video-node");
   if (activeHlsEngineInstance) { try { activeHlsEngineInstance.destroy(); } catch {} activeHlsEngineInstance = null; }
   if (activeMpegtsInstance) { try { activeMpegtsInstance.destroy(); } catch {} activeMpegtsInstance = null; }
+  if (activeDashInstance) { try { activeDashInstance.destroy(); } catch {} activeDashInstance = null; }
   if (video) { video.removeAttribute("src"); video.load(); }
 }
 
@@ -2753,6 +3034,32 @@ function cvLoadStreamSource(rawUrl) {
     activeMpegtsInstance.on(mpegts.Events.ERROR, () => { cvShowLoader(false); if (onFail) onFail(); else tryNative(); });
     restoreVolume();
     cvSafePlay(video);
+  }
+
+  if (isDashUrl(realUrl(url))) {
+    activeDashInstance = dashAttach(video, url, {
+      autoPlay: true,
+      onPlaying: () => {
+        clearTimeout(cvStallTimer);
+        clearTimeout(cvVideoCheckTimer);
+        cvShowLoader(false);
+        restoreVolume();
+        if (currentChannel) markChannelLive(currentChannel, url);
+      },
+      onLevels: (ctl) => dashFillQualitySelect(ctl, qsel),
+      onError: () => {
+        cvShowLoader(false);
+        if (currentServerList.length > 1 && currentServerIndex < currentServerList.length - 1) {
+          currentServerIndex++;
+          cvShowToast(`⚡ Auto: Server ${currentServerIndex + 1}`);
+          renderServerMenu();
+          cvLoadStreamSource(currentServerList[currentServerIndex].url);
+        } else {
+          tryNative();
+        }
+      },
+    });
+    return;
   }
 
   if (cvCurrentEngine === "mpegts") { tryMpegts(tryNative); return; }
@@ -2989,6 +3296,14 @@ function cvTogglePip() {
 }
 
 function cvSetQuality(val) {
+  if (activeDashInstance) {
+    const v = parseInt(val, 10);
+    activeDashInstance.setAutoSwitchQualityFor("video", v < 0);
+    if (v >= 0) activeDashInstance.setQualityFor("video", v);
+    const sel = $("#cv-quality-select");
+    cvShowToast("Quality: " + (v < 0 ? "Auto" : (sel && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : "Level " + (v + 1))));
+    return;
+  }
   if (!activeHlsEngineInstance) return;
   activeHlsEngineInstance.currentLevel = parseInt(val, 10);
   const sel = $("#cv-quality-select");
@@ -3007,7 +3322,7 @@ function cvSetEngine(engine) {
   if (panel) panel.style.display = "none";
   $$(".cv-engine-btn").forEach((b) => b.classList.toggle("active", b.dataset.engine === engine));
   const label = $("#cv-engine-label");
-  if (label) label.textContent = engine === "auto" ? "Auto" : engine === "hls" ? "HLS.js" : engine === "mpegts" ? "mpegts" : "Native";
+  if (label) label.textContent = engine === "auto" ? "Auto" : engine === "hls" ? "HLS.js" : engine === "dash" ? "DASH.js" : engine === "mpegts" ? "mpegts" : "Native";
   if (currentStreamUrl) cvLoadStreamSource(currentStreamUrl);
   cvShowToast("Engine: " + (label ? label.textContent : engine));
 }
@@ -3135,6 +3450,14 @@ function cvFastForward() {
 function cvGoLive() {
   const v = $("#main-hybrid-video-node");
   if (!v) return;
+  if (activeDashInstance) {
+    activeDashInstance.seekToLive();
+    v.play().catch(() => {});
+    cvShowToast("🔴 Back to LIVE!");
+    const btn = $("#cv-golive-btn");
+    if (btn) btn.style.display = "none";
+    return;
+  }
   try {
     if (v.seekable && v.seekable.length > 0) {
       v.currentTime = v.seekable.end(v.seekable.length - 1) - 0.5;
@@ -3416,6 +3739,7 @@ let adminChannels = [];
 let adminCurrent = null;
 let adminHls = null;
 let adminMpegts = null;
+let adminDash = null;
 let adminVolume = 1;
 let adminMuted = false;
 let adminFloat = null;
@@ -3427,6 +3751,7 @@ function adminEsc(s) {
 function adminDestroyPlayers() {
   if (adminHls) { try { adminHls.destroy(); } catch {} adminHls = null; }
   if (adminMpegts) { try { adminMpegts.destroy(); } catch {} adminMpegts = null; }
+  if (adminDash) { try { adminDash.destroy(); } catch {} adminDash = null; }
   const v = $("#adminVideoNode");
   if (v) { try { v.pause(); v.removeAttribute("src"); v.load(); } catch {} }
 }
@@ -3560,7 +3885,13 @@ function adminPlayChannel(ch) {
   const url = playbackUrl(ch.sources[0]);
   const done = () => { if (loader) loader.classList.remove("active"); };
 
-  if (isTsStream(url) && typeof mpegts !== "undefined" && mpegts.isSupported()) {
+  if (isDashUrl(realUrl(ch.sources[0]))) {
+    adminDash = dashAttach(video, ch.sources[0], {
+      autoPlay: true,
+      onPlaying: () => { done(); adminSyncPlayIcon(); },
+      onError: () => done(),
+    });
+  } else if (isTsStream(url) && typeof mpegts !== "undefined" && mpegts.isSupported()) {
     adminMpegts = mpegts.createPlayer({
       type: "mpegts", url, isLive: true, enableWorker: true, cors: true, withCredentials: false, liveBufferLatencyChasing: true,
     });
@@ -4481,6 +4812,7 @@ let checkerSeq = 0;               // unique row ids
 // can test a stream without leaving the Tools page.
 let chkHlsInstance = null;
 let chkMpegtsInstance = null;
+let chkDashInstance = null;
 let chkStallTimer = null;
 let chkMuted = true;
 let chkVolume = 0.8;
@@ -4508,6 +4840,10 @@ function channelsToM3U(list) {
   const out = ["#EXTM3U"];
   list.forEach((c) => {
     out.push(`#EXTINF:-1 tvg-logo="${m3uAttr(c.logo)}" group-title="${m3uAttr(c.group)}",${m3uText(c.name)}`);
+    const meta = dashMetaFor(c.url);
+    if (meta && meta.manifestType) out.push(`#KODIPROP:inputstream.adaptive.manifest_type=${meta.manifestType}`);
+    if (meta && meta.licenseType) out.push(`#KODIPROP:inputstream.adaptive.license_type=${meta.licenseType}`);
+    if (meta && meta.licenseKey) out.push(`#KODIPROP:inputstream.adaptive.license_key=${meta.licenseKey}`);
     out.push(c.url);
   });
   return out.join("\n") + "\n";
@@ -4548,7 +4884,7 @@ function nameFromUrl(u) {
   try {
     const x = new URL(u);
     const last = x.pathname.split("/").filter(Boolean).pop() || x.hostname;
-    return decodeURIComponent(last).replace(/\.(m3u8?|ts|mp4)$/i, "") || u;
+    return decodeURIComponent(last).replace(/\.(m3u8?|mpd|ts|mp4)$/i, "") || u;
   } catch { return u; }
 }
 const isHttpUrl = (u) => /^https?:\/\/\S+$/i.test(u);
@@ -4651,6 +4987,9 @@ async function loadPlaylistFromUrl(url, label) {
   setChkStatus("⏳ লোড হচ্ছে…");
   try {
     const text = await toolsFetchText(url);
+    if (looksLikeDashManifest(text) || /\.mpd(?:[?#]|$)/i.test(url)) {
+      return checkerPlayUrl(url, nameFromUrl(url));
+    }
     const list = parseToCheckerChannels(text, "");
     if (!list.length) return setChkStatus("⚠ এই লিংকে কোনো চ্যানেল পাওয়া যায়নি", "err");
     setCheckerChannels(list, `✓ ${list.length} channels loaded${label ? " — " + label : ""} — Checking status…`);
@@ -4660,7 +4999,8 @@ async function loadPlaylistFromUrl(url, label) {
 }
 
 const looksLikeHlsManifest = (t) => /#EXT-X-(TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE|VERSION)/.test(t);
-const looksLikeDirectStream = (u) => isTsStream(u) || /\.(mp4|mkv|flv|aac|mp3)(\?|#|$)/i.test(u);
+const looksLikeDashManifest = (t) => /<MPD\b[\s\S]*?<Period\b/i.test(t || "");
+const looksLikeDirectStream = (u) => isTsStream(u) || /\.(mpd|mp4|mkv|flv|aac|mp3)(\?|#|$)/i.test(u);
 
 function chkVideoEl() { return $("#chkVideo"); }
 
@@ -4692,8 +5032,10 @@ function stopCheckerPlayer(resetMeta) {
   chkStallTimer = null;
   try { if (chkHlsInstance) chkHlsInstance.destroy(); } catch {}
   try { if (chkMpegtsInstance) chkMpegtsInstance.destroy(); } catch {}
+  try { if (chkDashInstance) chkDashInstance.destroy(); } catch {}
   chkHlsInstance = null;
   chkMpegtsInstance = null;
+  chkDashInstance = null;
   const v = chkVideoEl();
   if (v) {
     try { v.pause(); v.removeAttribute("src"); v.load(); } catch {}
@@ -4776,7 +5118,19 @@ function checkerPlayUrl(rawUrl, label) {
     });
   };
 
-  if (isTsStream(url)) tryMpegts();
+  const tryDash = () => {
+    chkDashInstance = dashAttach(v, rawUrl, {
+      autoPlay: true,
+      onPlaying: markPlaying,
+      onError: () => {
+        if (chkDashInstance) { try { chkDashInstance.destroy(); } catch {} chkDashInstance = null; }
+        if (v.readyState < 2) tryNative();
+      },
+    });
+  };
+
+  if (isDashUrl(realUrl(rawUrl))) tryDash();
+  else if (isTsStream(url)) tryMpegts();
   else tryHls();
 
   chkStallTimer = setTimeout(() => {
@@ -4796,10 +5150,12 @@ async function chkPlay() {
   try { text = await toolsFetchText(url); }
   catch {
     // can't read it (CORS etc.) — a .m3u8 link is most likely a stream, so play it here
-    if (/\.m3u8(\?|#|$)/i.test(url)) return checkerPlayUrl(url, nameFromUrl(url));
+    if (/\.(?:m3u8|mpd)(?:\?|#|$)/i.test(url)) return checkerPlayUrl(url, nameFromUrl(url));
     return setChkStatus("✗ লিংক লোড করা যায়নি (বন্ধ বা ব্লকড)", "err");
   }
-  if (looksLikeHlsManifest(text)) return checkerPlayUrl(url, nameFromUrl(url));
+  if (looksLikeHlsManifest(text) || looksLikeDashManifest(text) || /\.mpd(?:[?#]|$)/i.test(url)) {
+    return checkerPlayUrl(url, nameFromUrl(url));
+  }
   const list = parseToCheckerChannels(text, "");
   if (!list.length) return setChkStatus("⚠ এই লিংকে কোনো চ্যানেল পাওয়া যায়নি", "err");
   setCheckerChannels(list, `✓ ${list.length} channels loaded — Checking status…`);
@@ -4818,6 +5174,9 @@ async function chkCheck() {
   try {
     const text = await toolsFetchText(url);
     if (looksLikeHlsManifest(text)) return setChkStatus("✓ Valid HLS stream", "ok");
+    if (looksLikeDashManifest(text) || /\.mpd(?:[?#]|$)/i.test(url)) {
+      return setChkStatus("✓ Valid DASH manifest — press Play to verify", "ok");
+    }
     const n = (text.match(/#EXTINF/g) || []).length;
     n ? setChkStatus(`✓ Valid M3U — ${n} channels found`, "ok") : setChkStatus("✗ Not a valid playlist", "err");
   } catch { setChkStatus("✗ Invalid or unreachable URL", "err"); }
@@ -4846,7 +5205,7 @@ async function chkBulkRun() {
   }
   // 2) pasted HTML -> pull out stream/playlist links
   if (/<\/?[a-z][\s\S]*>/i.test(raw)) {
-    const found = [...new Set(raw.match(/https?:\/\/[^\s"'<>\\]+?\.(?:m3u8|m3u|ts)(?:\?[^\s"'<>\\]*)?/gi) || [])];
+    const found = [...new Set(raw.match(/https?:\/\/[^\s"'<>\\]+?\.(?:m3u8|m3u|mpd|ts)(?:\?[^\s"'<>\\]*)?/gi) || [])];
     if (found.length) return setCheckerChannels(urlsToCheckerChannels(found, "HTML"), `✓ ${found.length} links found — Checking status…`);
   }
   // 3) one URL per line
@@ -4860,7 +5219,7 @@ async function chkBulkRun() {
 // Verdicts (same rules as the old tool): working = real data/segment arrived;
 // blocked = HTTP 403/451; dead = anything else, including no answer in 10s.
 function checkStreamStatus(url, done) {
-  let finished = false, hls = null, mp = null, timer = null;
+  let finished = false, hls = null, mp = null, dash = null, timer = null;
   // The checker used to test the raw URL, bypassing playbackUrl() entirely.
   // That made every http:// / CORS-blocked stream look dead even though the
   // player could handle it through a proxy.
@@ -4876,6 +5235,7 @@ function checkStreamStatus(url, done) {
     clearTimeout(timer);
     try { if (hls) { hls.stopLoad(); hls.destroy(); } } catch {}
     try { if (mp) { mp.pause(); mp.unload(); mp.detachMediaElement(); mp.destroy(); } } catch {}
+    try { if (dash) dash.destroy(); } catch {}
     try { video.pause(); video.removeAttribute("src"); video.load(); video.remove(); } catch {}
     done(status);
   };
@@ -4890,6 +5250,16 @@ function checkStreamStatus(url, done) {
       mp.on(mpegts.Events.STATISTICS_INFO, (st) => { if (st && st.speed > 0) finish("working"); });
       video.addEventListener("canplay", () => finish("working"));
       mp.load();
+      return;
+    }
+    if (isDashUrl(realUrl(url))) {
+      // Only real playback counts: a DASH manifest can stay reachable long
+      // after its keys or segments have stopped working.
+      dash = dashAttach(video, url, {
+        autoPlay: true,
+        onPlaying: () => finish("working"),
+        onError: (msg) => finish(/403|451/.test(String(msg || "")) ? "blocked" : "dead"),
+      });
       return;
     }
     // Plain video files are not HLS — asking hls.js to parse them always fails.
