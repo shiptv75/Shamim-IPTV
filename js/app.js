@@ -1643,9 +1643,9 @@ const LS_SHOW_OFF = "obiram_show_off_channels";
 let SHOW_OFF_CHANNELS = loadJSON(LS_SHOW_OFF, false) === true;
 
 function isChannelVisible(chan) {
-  // With the all-channel sweep gone, an unproven card must stay listed.
-  // Only a proven OFF (from cache or a fresh check) is hidden.
-  return SHOW_OFF_CHANNELS || chan.liveStatus !== "off";
+  // The user wants every channel kept in the list. OFF channels stay visible
+  // with their OFF badge instead of being hidden automatically.
+  return true;
 }
 function visibleChannels() {
   return CHANNELS.filter(isChannelVisible);
@@ -1809,7 +1809,6 @@ function channelCard(chan) {
 
   card.addEventListener("click", (e) => {
     if (e.target.closest(".chan-fav") || e.target.closest(".chan-split-add")) return;
-    if (chan.liveStatus === "off") { toast("এই চ্যানেলটি এখন চালু করা যাচ্ছে না"); return; }
     openPlayer(chan);
   });
 
@@ -1823,11 +1822,11 @@ function channelCard(chan) {
 
   card.querySelector(".chan-split-add").addEventListener("click", (e) => {
     e.stopPropagation();
-    if (chan.liveStatus === "off") { toast("এই চ্যানেলটি এখন চালু করা যাচ্ছে না"); return; }
     openSplitChannel(chan);
   });
 
-  if (chan.liveStatus === "checking") getStatusObserver().observe(card);
+  // No automatic status observation during grid rendering: playback/checks are
+  // user-driven through openPlayer, not an auto-tuning sweep on page load.
 
   return card;
 }
@@ -4762,11 +4761,6 @@ async function init() {
     applyFilters();
     renderLiveEventsRow();
     renderUpdatesTicker();
-
-    // Classify every channel in the background so only the live ones stay
-    // listed, and keep re-checking so anything that comes back online returns.
-    startStatusSweep();
-    startPeriodicRecheck();
 
     setSplashProgress(100, "");
     if (!paintedFromCache) setTimeout(hideSplash, 350);
