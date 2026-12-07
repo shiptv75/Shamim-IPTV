@@ -338,14 +338,27 @@
 
           <div id="chkResults" class="chk-results hidden">
             <div class="chk-tabs" id="chkTabs">
-              <button class="chk-tab active" data-filter="all" type="button">All <span class="chk-tab-n" id="chkNAll">0</span></button>
-              <button class="chk-tab" data-filter="working" type="button"><i class="chk-dot working"></i> Working <span class="chk-tab-n" id="chkNWorking">0</span></button>
-              <button class="chk-tab" data-filter="blocked" type="button"><i class="chk-dot blocked"></i> Blocked <span class="chk-tab-n" id="chkNBlocked">0</span></button>
-              <button class="chk-tab" data-filter="dead" type="button"><i class="chk-dot dead"></i> Dead <span class="chk-tab-n" id="chkNDead">0</span></button>
+              <div class="chk-tab-wrap" data-filter="all">
+                <button class="chk-tab active" data-filter="all" type="button">All <span class="chk-tab-n" id="chkNAll">0</span></button>
+                <button class="chk-tab-search" data-filter="all" type="button" title="Search in All"><i class="fa-solid fa-magnifying-glass"></i></button>
+              </div>
+              <div class="chk-tab-wrap" data-filter="working">
+                <button class="chk-tab" data-filter="working" type="button"><i class="chk-dot working"></i> Working <span class="chk-tab-n" id="chkNWorking">0</span></button>
+                <button class="chk-tab-search" data-filter="working" type="button" title="Search in Working"><i class="fa-solid fa-magnifying-glass"></i></button>
+              </div>
+              <div class="chk-tab-wrap" data-filter="blocked">
+                <button class="chk-tab" data-filter="blocked" type="button"><i class="chk-dot blocked"></i> Blocked <span class="chk-tab-n" id="chkNBlocked">0</span></button>
+                <button class="chk-tab-search" data-filter="blocked" type="button" title="Search in Blocked"><i class="fa-solid fa-magnifying-glass"></i></button>
+              </div>
+              <div class="chk-tab-wrap" data-filter="dead">
+                <button class="chk-tab" data-filter="dead" type="button"><i class="chk-dot dead"></i> Dead <span class="chk-tab-n" id="chkNDead">0</span></button>
+                <button class="chk-tab-search" data-filter="dead" type="button" title="Search in Dead"><i class="fa-solid fa-magnifying-glass"></i></button>
+              </div>
             </div>
             <div class="chk-toolbar">
               <span id="chkSummary" class="chk-summary"></span>
               <div class="chk-toolbar-btns">
+                <input id="chkSearchInput" class="tools-input" type="text" placeholder="Search channels…" autocomplete="off" />
                 <button id="chkSelectAll" class="chk-tool-btn" type="button"><i class="fa-regular fa-square-check"></i> Select All</button>
                 <button id="chkCopySelected" class="chk-tool-btn" type="button"><i class="fa-regular fa-copy"></i> Copy Selected</button>
                 <button id="chkCopyWorking" class="chk-tool-btn working" type="button"><i class="fa-regular fa-copy"></i> Copy Working</button>
@@ -549,7 +562,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.15/hls.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mpegts.js/1.7.3/mpegts.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dashjs/5.3.0/legacy/umd/dash.all.min.js"></script>
-<script src="js/app.js?v=20261202a"></script>
+<script src="js/app.js?v=20261207a"></script>
 <script src="app-live-events.js?v=20261130a"></script>
 </body>
 </html>
