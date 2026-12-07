@@ -3742,6 +3742,7 @@ const ADMIN_PLAYLISTS = [
   { name: "Toffee", url: "https://tv9.workerbot-tv9.workers.dev/toffee.m3u" },
   { name: "SkyTop", url: "https://raw.githubusercontent.com/shiptv75/skytop/refs/heads/main/playlist.m3u" },
   { name: "JagoBD", url: "https://raw.githubusercontent.com/sm-monirulislam/jago_bd_auto_update_playlist-/refs/heads/main/jago_bd.m3u" },
+  { name: "IPTV Auto Update", url: "https://liljnnprtqwoimmsjuhy.supabase.co/storage/v1/object/public/IPTV-Network/Auto%20Update/auto_update.m3u", category: "IPTV Network" },
   // add more here: { name: "My Playlist", url: "https://example.com/playlist.m3u" },
 ];
 
@@ -3793,6 +3794,7 @@ function renderAdminPlaylists() {
     <div class="pl-store-item">
       <div class="pl-store-info">
         <div class="pl-store-name">${adminEsc(p.name || nameFromUrl(p.url))}</div>
+        ${p.category ? `<div class="pl-store-cat">${adminEsc(p.category)}</div>` : ""}
         <div class="pl-store-link" title="${adminEsc(p.url)}">${adminEsc(p.url)}</div>
       </div>
       <button class="pl-store-btn load" data-admin-play="${i}" type="button"><i class="fa-solid fa-play"></i> Open</button>
@@ -4976,6 +4978,7 @@ function setCheckerChannels(list, msg) {
   checkerRun++;
   checkerChannels = list.map((c) => ({ id: ++checkerSeq, name: c.name, url: c.url, logo: c.logo || "", group: c.group || "", status: "checking", selected: false }));
   checkerFilter = "all";
+  checkerSearch = "";
   renderCheckerResults();
   if (msg) setChkStatus(msg, "ok");
   startCheckerQueue();
@@ -5333,7 +5336,7 @@ function rowHtml(c) {
   return `<div class="chk-row" id="chk-row-${c.id}" data-id="${c.id}" data-status="${c.status}">
     <input type="checkbox" class="chk-cb"${c.selected ? " checked" : ""}>
     <div class="chk-logo">${logo}</div>
-    <div class="chk-info"><div class="chk-name" title="${escHtml(c.name)}">${escHtml(c.name)}</div><div class="chk-url" title="${escHtml(c.url)}">${escHtml(c.url)}</div></div>
+    <div class="chk-info"><div class="chk-name" title="${escHtml(c.name)}">${escHtml(c.name)}</div><div class="chk-url" title="${escHtml(c.url)}">${escHtml(c.url)}</div>${c.group ? `<div class="chk-group" title="Category: ${escHtml(c.group)}">Category: ${escHtml(c.group)}</div>` : ""}</div>
     <span class="chk-badge ${c.status}">${BADGE_TEXT[c.status] || ""}</span>
     <div class="chk-actions">
       <button class="chk-act" data-act="copy" type="button" title="URL কপি"><i class="fa-regular fa-copy"></i></button>
@@ -5371,10 +5374,11 @@ function updateCheckerSummary() {
 function renderCheckerResults() {
   const box = $("#chkResults"), listEl = $("#chkList");
   if (!box || !listEl) return;
-  if (!checkerChannels.length) { box.classList.add("hidden"); listEl.innerHTML = ""; updateCheckerSummary(); return; }
+  const visible = visibleCheckerChannels();
+  if (!visible.length) { box.classList.add("hidden"); listEl.innerHTML = ""; updateCheckerSummary(); return; }
   box.classList.remove("hidden");
   listEl.dataset.filter = checkerFilter;
-  listEl.innerHTML = checkerChannels.map(rowHtml).join("");
+  listEl.innerHTML = visible.map(rowHtml).join("");
   $$("#chkTabs .chk-tab").forEach((t) => t.classList.toggle("active", t.dataset.filter === checkerFilter));
   updateCheckerSummary();
 }
@@ -5383,9 +5387,20 @@ function setCheckerFilter(f) {
   checkerFilter = f;
   const listEl = $("#chkList"); if (listEl) listEl.dataset.filter = f;
   $$("#chkTabs .chk-tab").forEach((t) => t.classList.toggle("active", t.dataset.filter === f));
+  renderCheckerResults();
 }
 
-const visibleCheckerChannels = () => checkerChannels.filter((c) => checkerFilter === "all" || c.status === checkerFilter);
+let checkerSearch = "";
+const visibleCheckerChannels = () => {
+  const q = (checkerSearch || "").toLowerCase().trim();
+  const filtered = checkerChannels.filter((c) => checkerFilter === "all" || c.status === checkerFilter);
+  if (!q) return filtered;
+  return filtered.filter((c) =>
+    (c.name || "").toLowerCase().includes(q) ||
+    (c.group || "").toLowerCase().includes(q) ||
+    (c.url || "").toLowerCase().includes(q)
+  );
+};
 const checkerChannelById = (id) => checkerChannels.find((c) => c.id === Number(id));
 
 function syncCheckerCheckboxes() {
@@ -5509,7 +5524,10 @@ function setupToolsPage() {
     });
   }
 
-  // results: filter tabs, row actions, checkboxes
+  // results: filter tabs, tab search, row actions, checkboxes
+  const chkSearchInput = $("#chkSearchInput");
+  chkSearchInput?.addEventListener("input", (e) => { checkerSearch = e.target.value; renderCheckerResults(); });
+  $$("#chkTabs .chk-tab-search").forEach((b) => b.addEventListener("click", () => { setCheckerFilter(b.dataset.filter); const el = $("#chkSearchInput"); if (el) el.focus(); }));
   on("chkTabs", "click", (e) => { const t = e.target.closest(".chk-tab"); if (t) setCheckerFilter(t.dataset.filter); });
   on("chkList", "click", (e) => {
     const btn = e.target.closest(".chk-act"); if (!btn) return;
