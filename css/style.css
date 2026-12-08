@@ -1308,15 +1308,17 @@ html[data-theme="light"] .chk-badge.dead{ color:#b91c1c; background: rgba(220,38
   color: var(--text); font-size:12.5px;
 }
 /* Per-row category chips on the homepage playlist sections (XNIPTV, Nafi TV, …).
-   Same look as the header chips, no counts after the group name. */
+   They sit on the same line, right beside the playlist name (no separate bar
+   above/below it). Same .chip look as the header category bar, no counts. */
 .le-chips{
-  display:flex; gap:6px; padding:2px 0 10px;
+  display:flex; align-items:center; gap:6px;
+  flex:0 1 auto; min-width:0; max-width:min(62%, 620px);
   overflow-x:auto; scroll-behavior:smooth; scrollbar-width:none;
 }
 .le-chips::-webkit-scrollbar{ height:0; }
 .le-chips .chip{
-  padding:5px 12px; font-size:11px; font-weight:600;
-  cursor:pointer; white-space:nowrap;
+  flex-shrink:0; padding:4px 11px; font-size:10.5px; font-weight:600;
+  line-height:1.6; cursor:pointer; white-space:nowrap;
 }
 
 /* Shown only when the browser blocked sound on the auto-played last channel. */
@@ -1546,7 +1548,7 @@ html[data-theme="light"] .pg-code{ background:#f7f9fc; color:#1b2733; }
 
 .le-label{
   display:flex; align-items:center; gap:9px; margin:0; padding:0;
-  background:none; color: var(--text);
+  background:none; color: var(--text); flex-shrink:0;
   font-family: var(--font-display); font-weight:700; font-size:15px;
   letter-spacing:.3px; white-space:nowrap;
 }
@@ -1654,6 +1656,7 @@ html[data-theme="light"] .pg-code{ background:#f7f9fc; color:#1b2733; }
 @media (max-width: 860px){
   .live-events-section{ margin:16px 12px; padding:14px 14px 16px; }
   .live-events-header{ gap:10px; }
+  .le-chips{ max-width:58%; }
   .updates-ticker{ flex-basis:100%; height:32px; }
   .le-card{ width:132px; }
   .le-name{ font-size:11px; min-height:29px; }
