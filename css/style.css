@@ -1307,22 +1307,34 @@ html[data-theme="light"] .chk-badge.dead{ color:#b91c1c; background: rgba(220,38
   flex:1; min-width:0; background:none; border:none; outline:none;
   color: var(--text); font-size:12.5px;
 }
-.admin-chips{
-  display:flex; gap:6px; padding:8px 10px;
-  overflow-x:auto; scroll-behavior:smooth; border-bottom:1px solid var(--line);
+/* Per-row category chips on the homepage playlist sections (XNIPTV, Nafi TV, …).
+   Same look as the header chips, no counts after the group name. */
+.le-chips{
+  display:flex; gap:6px; padding:2px 0 10px;
+  overflow-x:auto; scroll-behavior:smooth; scrollbar-width:none;
 }
-.admin-chips::-webkit-scrollbar{ height:0; }
-.admin-chip{
-  flex-shrink:0; padding:5px 11px; border-radius:999px;
-  border:1px solid var(--line); background: var(--surface); color: var(--muted);
-  font-size:11px; font-weight:600; white-space:nowrap; cursor:pointer;
-  transition: color .15s, border-color .15s, background .15s, transform .15s;
+.le-chips::-webkit-scrollbar{ height:0; }
+.le-chips .chip{
+  padding:5px 12px; font-size:11px; font-weight:600;
+  cursor:pointer; white-space:nowrap;
 }
-.admin-chip:hover{ color: var(--text); border-color: var(--sig); }
-.admin-chip:active{ transform: scale(.95); }
-.admin-chip.active{
-  color:#fff; border-color:transparent;
-  background: linear-gradient(120deg, var(--sig), var(--sig-2));
+
+/* Shown only when the browser blocked sound on the auto-played last channel. */
+.autoplay-unmute{
+  position:fixed; right:18px; bottom:18px; z-index:90;
+  display:flex; align-items:center; gap:8px;
+  padding:10px 15px; border-radius:999px; cursor:pointer;
+  border:1px solid rgba(255,255,255,.16);
+  background:linear-gradient(120deg, var(--sig), var(--sig-2));
+  color:#fff; font-size:12.5px; font-weight:700;
+  box-shadow:0 10px 26px -10px rgba(0,201,122,.75);
+  animation:autoplayUnmutePop .22s ease;
+}
+.autoplay-unmute:hover{ filter:brightness(1.08); }
+.autoplay-unmute:active{ transform:scale(.96); }
+@keyframes autoplayUnmutePop{
+  from{ opacity:0; transform:translateY(8px) scale(.96); }
+  to{ opacity:1; transform:none; }
 }
 .admin-chlist-body{
   flex:1; min-height:0; max-height:440px; overflow-y:auto;
