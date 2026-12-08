@@ -736,8 +736,8 @@
       '<div class="live-events-header">' +
         '<h2 class="le-label"><span class="le-dot"></span>' + esc(label) +
         ' <span class="le-count"></span></h2>' +
+        '<div class="le-chips hidden"></div>' +
       "</div>" +
-      '<div class="le-chips hidden"></div>' +
       '<div class="live-events-body"><div class="row-scroll"></div></div>';
     afterElement.parentNode.insertBefore(element, afterElement.nextSibling);
 
