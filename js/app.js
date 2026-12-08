@@ -3760,7 +3760,6 @@ const ADMIN_PLAYLISTS = [
 
 let adminChannels = [];
 let adminCurrent = null;
-let adminCurrentGroup = "__all__"; // '__all__' | a category (group-title) from the open playlist
 let adminHls = null;
 let adminMpegts = null;
 let adminDash = null;
@@ -3831,11 +3830,8 @@ async function adminOpenPlaylist(def) {
   if (nameEl) nameEl.textContent = def.name || "Admin Playlist";
   const countEl = $("#adminChCount");
   if (countEl) countEl.textContent = "";
-  adminCurrentGroup = "__all__";
   const searchEl = $("#adminSearch");
   if (searchEl) searchEl.value = "";
-  const chipsEl = $("#adminChips");
-  if (chipsEl) { chipsEl.innerHTML = ""; chipsEl.classList.add("hidden"); }
   listEl.innerHTML = '<div class="admin-empty"><span class="scan-spinner"></span> লোড হচ্ছে…</div>';
   adminChannels = [];
   adminCurrent = null;
@@ -3849,7 +3845,6 @@ async function adminOpenPlaylist(def) {
       return;
     }
     if (countEl) countEl.textContent = adminChannels.length;
-    renderAdminGroups();
     adminRenderChannels("");
     section.scrollIntoView({ behavior: "smooth", block: "start" });
     requestAnimationFrame(() => { if (adminFloat) adminFloat.refresh(); });
@@ -3860,54 +3855,13 @@ async function adminOpenPlaylist(def) {
   }
 }
 
-function adminGroupName(group) {
-  const g = String(group == null ? "" : group).trim();
-  return g || "Other";
-}
-
-// Same idea as the header's category chips: one chip per channel group in the
-// open playlist. Deliberately no per-chip count here.
-function renderAdminGroups() {
-  const box = $("#adminChips");
-  if (!box) return;
-
-  const seen = new Set();
-  const groups = [];
-  adminChannels.forEach((c) => {
-    const g = adminGroupName(c.group);
-    if (!seen.has(g)) { seen.add(g); groups.push(g); }
-  });
-  groups.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
-
-  if (!groups.length) {
-    box.innerHTML = "";
-    box.classList.add("hidden");
-    return;
-  }
-
-  box.classList.remove("hidden");
-  const chips = [{ key: "__all__", label: "সব" }].concat(groups.map((g) => ({ key: g, label: g })));
-  box.innerHTML = chips.map((c) => `
-    <button class="admin-chip${c.key === adminCurrentGroup ? " active" : ""}" type="button" data-group="${adminEsc(c.key)}">${adminEsc(c.label)}</button>`).join("");
-
-  box.querySelectorAll(".admin-chip").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      adminCurrentGroup = btn.dataset.group || "__all__";
-      renderAdminGroups();
-      adminRenderChannels($("#adminSearch") ? $("#adminSearch").value : "");
-    });
-  });
-}
-
 function adminRenderChannels(query) {
   const body = $("#adminChList");
   if (!body) return;
   const q = (query || "").toLowerCase().trim();
-  const list = adminChannels.filter((c) => {
-    if (adminCurrentGroup !== "__all__" && adminGroupName(c.group) !== adminCurrentGroup) return false;
-    if (!q) return true;
-    return c.name.toLowerCase().includes(q) || (c.group || "").toLowerCase().includes(q);
-  });
+  const list = q
+    ? adminChannels.filter((c) => c.name.toLowerCase().includes(q) || (c.group || "").toLowerCase().includes(q))
+    : adminChannels;
   if (!list.length) {
     body.innerHTML = '<div class="admin-empty">কোনো চ্যানেল পাওয়া যায়নি</div>';
     return;
