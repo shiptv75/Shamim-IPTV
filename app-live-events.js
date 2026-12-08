@@ -56,10 +56,19 @@
   var sections = [];
   var scrollPaused = new WeakMap();
   var cardChannels = new WeakMap();
+  var badgeCards = new Map(); // channel id -> cards currently on screen
   var statusCache = readJSON(STATUS_KEY, {});
   var probeQueue = [];
   var activeProbes = 0;
   var cardObserver = null;
+  var sectionObserver = null;
+  var mainMapSource = null;
+  var mainMapCache = null;
+  var mainMapLen = -1;
+  // Big rows (the auto-update playlist has 1000+ entries) are appended in
+  // small chunks so the main thread can paint between batches instead of
+  // freezing while thousands of cards are built at once.
+  var ROW_RENDER_CHUNK = 60;
 
   function esc(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, function (c) {
@@ -124,8 +133,13 @@
   }
 
   function mainMap() {
+    var arr = mainChannels();
+    if (mainMapSource === arr && mainMapCache && mainMapLen === arr.length) return mainMapCache;
     var map = new Map();
-    mainChannels().forEach(function (ch) { if (ch && ch.id) map.set(ch.id, ch); });
+    arr.forEach(function (ch) { if (ch && ch.id) map.set(ch.id, ch); });
+    mainMapSource = arr;
+    mainMapCache = map;
+    mainMapLen = arr.length;
     return map;
   }
 
@@ -265,16 +279,37 @@
 
   function updateBadge(ch) {
     if (!ch || !ch.id) return;
-    var cards = document.querySelectorAll(".le-card[data-le-id]");
-    for (var i = 0; i < cards.length; i++) {
-      if (cards[i].dataset.leId !== ch.id) continue;
-      var badge = cards[i].querySelector(".le-badge");
+    var cards = badgeCards.get(ch.id);
+    if (!cards || !cards.length) return;
+    for (var i = cards.length - 1; i >= 0; i--) {
+      var card = cards[i];
+      if (!card.isConnected) { cards.splice(i, 1); continue; }
+      var badge = card.querySelector(".le-badge");
       if (!badge) continue;
       badge.className = "le-badge status-" + ch.liveStatus;
       badge.textContent = statusLabel(ch.liveStatus);
       badge.title = "Stream status: " + ch.liveStatus;
-      cards[i].classList.toggle("is-off", ch.liveStatus === "off");
+      card.classList.toggle("is-off", ch.liveStatus === "off");
     }
+    if (!cards.length) badgeCards.delete(ch.id);
+  }
+
+  function registerCard(card, ch) {
+    if (!card || !ch || !ch.id) return;
+    var cards = badgeCards.get(ch.id);
+    if (!cards) { cards = []; badgeCards.set(ch.id, cards); }
+    cards.push(card);
+  }
+
+  function unregisterCard(card) {
+    var ch = cardChannels.get(card);
+    cardChannels.delete(card);
+    if (!ch || !ch.id) return;
+    var cards = badgeCards.get(ch.id);
+    if (!cards) return;
+    var i = cards.indexOf(card);
+    if (i !== -1) cards.splice(i, 1);
+    if (!cards.length) badgeCards.delete(ch.id);
   }
 
   // Let the main app update a homepage badge immediately after a forced recheck.
@@ -285,12 +320,22 @@
   function syncMainStatuses() {
     var needsRender = false;
     sections.forEach(function (section) {
+      // Off-screen rows have no cards to update; they resolve their channels
+      // fresh when they are scrolled into view. This keeps the 1.5s tick
+      // proportional to what is actually on screen, not to every playlist.
+      if (!section._visible || !section._rendered) return;
+      var swapped = false;
       section.channels = (section.channels || []).map(function (ch) {
         var resolved = resolveMain(ch);
-        if (resolved !== ch) needsRender = true;
+        if (resolved !== ch) { needsRender = true; swapped = true; }
         return resolved;
       });
-      section.channels.forEach(updateBadge);
+      section.channels.forEach(function (ch) {
+        if (ch._leStatus === ch.liveStatus) return;
+        ch._leStatus = ch.liveStatus;
+        updateBadge(ch);
+      });
+      if (swapped) needsRender = true;
     });
     if (needsRender) renderAll();
   }
@@ -489,25 +534,57 @@
       else leToast("Selected: " + channel.name);
     });
     cardChannels.set(card, channel);
+    registerCard(card, channel);
     return card;
   }
 
-  function renderSection(section) {
-    if (!section || !section.row) return;
+  function sectionChannels(section) {
+    if (!section) return [];
     var channels;
-
     if (section.key === LIVE_KEY) channels = liveChannels();
     else if (section.key === RECENT_TAB) channels = recentAndFavoriteChannels();
     else channels = loaded.get(section.key) || [];
 
-    channels = channels.map(resolveMain).filter(function (ch) {
+    return channels.map(resolveMain).filter(function (ch) {
       return ch && ch.sources && ch.sources.length && !isRemovedEvent(ch);
     });
-    section.channels = channels;
-    if (cardObserver) {
-      Array.from(section.row.children).forEach(function (card) { cardObserver.unobserve(card); });
+  }
+
+  function updateSectionCount(section) {
+    if (!section) return;
+    if (!section._loaded) {
+      if (section.count) section.count.textContent = "";
+      return;
     }
+    var channels = sectionChannels(section);
+    section.channels = channels;
+    if (section.count) section.count.textContent = channels.length ? String(channels.length) : "";
+  }
+
+  function renderSection(section) {
+    if (!section || !section.row) return;
+
+    // Cancel any chunk loop still appending cards from a previous render.
+    section._renderToken = (section._renderToken || 0) + 1;
+    var token = section._renderToken;
+
+    Array.from(section.row.children).forEach(function (card) {
+      unregisterCard(card);
+      if (cardObserver) cardObserver.unobserve(card);
+    });
     section.row.innerHTML = "";
+    section._rendered = true;
+    section._dirty = false;
+
+    if (!section._loaded) {
+      section.channels = [];
+      if (section.count) section.count.textContent = "";
+      section.row.innerHTML = '<div class="empty-state"><p>লোড হচ্ছে…</p></div>';
+      return;
+    }
+
+    var channels = sectionChannels(section);
+    section.channels = channels;
     if (section.count) section.count.textContent = channels.length ? String(channels.length) : "";
     if (section.element) section.element.classList.remove("hidden");
 
@@ -516,16 +593,79 @@
       return;
     }
     setupCardObserver();
-    channels.forEach(function (channel) {
-      var card = cardFor(channel);
-      section.row.appendChild(card);
-      if (cardObserver && channel.liveStatus === "checking") cardObserver.observe(card);
+
+    var i = 0;
+    function appendChunk() {
+      if (token !== section._renderToken) return;
+      var frag = document.createDocumentFragment();
+      var end = Math.min(i + ROW_RENDER_CHUNK, channels.length);
+      for (; i < end; i++) {
+        var channel = channels[i];
+        var card = cardFor(channel);
+        frag.appendChild(card);
+        if (cardObserver && channel.liveStatus === "checking") cardObserver.observe(card);
+      }
+      section.row.appendChild(frag);
+      setupRowScroll(section.row);
+      if (i < channels.length) {
+        if (typeof requestIdleCallback === "function") requestIdleCallback(appendChunk, { timeout: 250 });
+        else setTimeout(appendChunk, 16);
+      }
+    }
+    appendChunk();
+  }
+
+  function setupSectionObserver() {
+    if (sectionObserver || typeof IntersectionObserver !== "function") return;
+    sectionObserver = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        var section = null;
+        for (var i = 0; i < sections.length; i++) {
+          if (sections[i].element === entry.target) { section = sections[i]; break; }
+        }
+        if (!section) return;
+        section._visible = entry.isIntersecting;
+        if (entry.isIntersecting) {
+          ensureSectionLoaded(section);
+          if (section._dirty || !section._rendered) renderSection(section);
+        }
+      });
+    }, { rootMargin: "600px 0px" });
+  }
+
+  // Admin playlists are only fetched when their row is close to the viewport.
+  // Otherwise opening the site would fetch and parse every playlist (the
+  // auto-update one alone adds 1000+ channels) before the visitor sees row 1.
+  function ensureSectionLoaded(section) {
+    if (!section || section._loaded || section._loading || !section._definition) return;
+    section._loading = true;
+    loadPlaylist(section._definition).then(function () {
+      section._loading = false;
+      section._loaded = true;
+      refreshSection(section);
     });
-    setupRowScroll(section.row);
+  }
+
+  function observeSections() {
+    setupSectionObserver();
+    if (!sectionObserver) return;
+    sections.forEach(function (section) {
+      if (section.element) sectionObserver.observe(section.element);
+    });
+  }
+
+  // A row below the fold keeps its data but does not build cards until it is
+  // scrolled near the viewport. This is the difference between ~1700 cards on
+  // first paint and only the handful of rows actually on screen.
+  function refreshSection(section) {
+    if (!section) return;
+    section._dirty = true;
+    if (!sectionObserver || section._visible) renderSection(section);
+    else updateSectionCount(section);
   }
 
   function renderAll() {
-    sections.forEach(renderSection);
+    sections.forEach(refreshSection);
   }
 
   function createSection(key, label, afterElement) {
@@ -545,7 +685,14 @@
       element: element,
       row: element.querySelector(".row-scroll"),
       count: element.querySelector(".le-count"),
-      channels: []
+      channels: [],
+      _loaded: key === RECENT_TAB,
+      _loading: false,
+      _definition: null,
+      _visible: false,
+      _rendered: false,
+      _dirty: true,
+      _renderToken: 0
     };
     sections.push(section);
     setupRowScroll(section.row);
@@ -598,36 +745,57 @@
 
     document.querySelectorAll(".live-event-tab-nav").forEach(function (nav) { nav.remove(); });
     liveElement.classList.remove("hidden");
-    sections = [{
+    var liveSection = {
       key: LIVE_KEY,
       label: "Live Events",
       element: liveElement,
       row: liveRow,
       count: document.getElementById("leCount"),
-      channels: []
-    }];
+      channels: [],
+      _loaded: true,
+      _loading: false,
+      _definition: null,
+      _visible: false,
+      _rendered: false,
+      _dirty: true,
+      _renderToken: 0
+    };
+    sections = [liveSection];
 
     var anchor = liveElement;
-    var definitions = [];
     if (typeof ADMIN_PLAYLISTS !== "undefined" && Array.isArray(ADMIN_PLAYLISTS)) {
       ADMIN_PLAYLISTS.forEach(function (definition) {
-        createSection(definition.name, definition.name, anchor);
-        anchor = sections[sections.length - 1].element;
-        definitions.push(definition);
+        var section = createSection(definition.name, definition.name, anchor);
+        section._definition = definition;
+        anchor = section.element;
       });
     }
-    createSection(RECENT_TAB, "Last Watched & Favs", anchor);
+    var recentSection = createSection(RECENT_TAB, "Last Watched & Favs", anchor);
     setupRowScroll(liveRow);
     startGlobalScroll();
     setupCardObserver();
     hookSiteFunctions();
-    renderAll();
+    observeSections();
+    // Very old browsers without IntersectionObserver cannot lazy-load safely;
+    // fall back to loading every row up front.
+    if (!sectionObserver) sections.forEach(ensureSectionLoaded);
+    refreshSection(liveSection);
+    refreshSection(recentSection);
 
-    Promise.allSettled(LIVE_DEFS.concat(definitions).map(loadPlaylist)).then(function () {
+    // Live Events is above the fold, so it loads immediately. Every admin row
+    // loads only when it approaches the viewport (see ensureSectionLoaded).
+    var pending = LIVE_DEFS.map(function (definition) {
+      return loadPlaylist(definition).then(function () {
+        liveSection._loaded = true;
+        refreshSection(liveSection);
+      });
+    });
+
+    Promise.allSettled(pending).then(function () {
       syncMainStatuses();
       renderAll();
     });
-    setInterval(syncMainStatuses, 800);
+    setInterval(syncMainStatuses, 1500);
   }
 
   if (document.readyState === "loading") {
