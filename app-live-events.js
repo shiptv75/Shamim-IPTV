@@ -538,7 +538,12 @@
     return card;
   }
 
-  function sectionChannels(section) {
+  function sectionGroupName(ch) {
+    var g = String((ch && ch.group) || "").trim();
+    return g || "Other";
+  }
+
+  function sectionSourceChannels(section) {
     if (!section) return [];
     var channels;
     if (section.key === LIVE_KEY) channels = liveChannels();
@@ -547,6 +552,57 @@
 
     return channels.map(resolveMain).filter(function (ch) {
       return ch && ch.sources && ch.sources.length && !isRemovedEvent(ch);
+    });
+  }
+
+  function sectionChannels(section) {
+    var all = sectionSourceChannels(section);
+    if (!section || !section._group || section._group === "__all__") return all;
+    return all.filter(function (ch) { return sectionGroupName(ch) === section._group; });
+  }
+
+  // One chip per group-title inside this row (plus "সব"). Chips use the same
+  // .chip look as the header category bar and deliberately show no counts.
+  function renderSectionChips(section, all) {
+    var box = section && section.chips;
+    if (!box) return;
+    if (!section._loaded) {
+      box.innerHTML = "";
+      box.classList.add("hidden");
+      return;
+    }
+
+    all = all || sectionSourceChannels(section);
+    var seen = new Set();
+    var groups = [];
+    all.forEach(function (ch) {
+      var g = sectionGroupName(ch);
+      if (!seen.has(g)) { seen.add(g); groups.push(g); }
+    });
+    groups.sort(function (a, b) { return a.localeCompare(b, undefined, { sensitivity: "base" }); });
+
+    if (section._group !== "__all__" && groups.indexOf(section._group) === -1) section._group = "__all__";
+    if (groups.length < 2) {
+      box.innerHTML = "";
+      box.classList.add("hidden");
+      return;
+    }
+
+    box.classList.remove("hidden");
+    var chips = [{ key: "__all__", label: "সব" }].concat(groups.map(function (g) {
+      return { key: g, label: g };
+    }));
+    box.innerHTML = chips.map(function (c) {
+      return '<button class="chip le-chip' + (c.key === section._group ? " active" : "") +
+        '" type="button" data-group="' + esc(c.key) + '">' + esc(c.label) + "</button>";
+    }).join("");
+
+    box.querySelectorAll(".le-chip").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        section._group = btn.dataset.group || "__all__";
+        section._dirty = false;
+        renderSection(section);
+      });
     });
   }
 
@@ -579,11 +635,16 @@
     if (!section._loaded) {
       section.channels = [];
       if (section.count) section.count.textContent = "";
+      renderSectionChips(section, []);
       section.row.innerHTML = '<div class="empty-state"><p>লোড হচ্ছে…</p></div>';
       return;
     }
 
-    var channels = sectionChannels(section);
+    var all = sectionSourceChannels(section);
+    renderSectionChips(section, all);
+    var channels = section._group && section._group !== "__all__"
+      ? all.filter(function (ch) { return sectionGroupName(ch) === section._group; })
+      : all;
     section.channels = channels;
     if (section.count) section.count.textContent = channels.length ? String(channels.length) : "";
     if (section.element) section.element.classList.remove("hidden");
@@ -676,6 +737,7 @@
         '<h2 class="le-label"><span class="le-dot"></span>' + esc(label) +
         ' <span class="le-count"></span></h2>' +
       "</div>" +
+      '<div class="le-chips hidden"></div>' +
       '<div class="live-events-body"><div class="row-scroll"></div></div>';
     afterElement.parentNode.insertBefore(element, afterElement.nextSibling);
 
@@ -685,7 +747,9 @@
       element: element,
       row: element.querySelector(".row-scroll"),
       count: element.querySelector(".le-count"),
+      chips: element.querySelector(".le-chips"),
       channels: [],
+      _group: "__all__",
       _loaded: key === RECENT_TAB,
       _loading: false,
       _definition: null,
@@ -714,6 +778,16 @@
         return baseAdmin.apply(this, arguments);
       };
     }
+    // Central play path used by the grid, prev/next and resume, so the
+    // "last played" record stays correct even when a channel is switched
+    // without going through openPlayer().
+    var basePlay = window.playChannel;
+    if (typeof basePlay === "function") {
+      window.playChannel = function (channel) {
+        recordRecent(channel);
+        return basePlay.apply(this, arguments);
+      };
+    }
 
     var live = sections.find(function (section) { return section.key === LIVE_KEY; });
     var baseRender = window.renderLiveEventsRow;
@@ -738,6 +812,84 @@
     }
   }
 
+  // ---- always auto-play the last watched channel on page load ----
+  function lastPlayedSnapshot() {
+    var list = readJSON(RECENT_KEY, []);
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      if (item && item.sources && item.sources.length) return item;
+    }
+    return null;
+  }
+
+  function removeAutoplayUnmute() {
+    var btn = document.getElementById("autoplayUnmute");
+    if (btn) btn.remove();
+  }
+
+  // Browsers usually refuse to start sound without a user gesture. When that
+  // happens we still show the picture (muted) and offer one tap to unmute.
+  function showAutoplayUnmute() {
+    if (typeof cvUserMuted !== "undefined" && cvUserMuted) return; // muted on purpose
+    if (document.getElementById("autoplayUnmute")) return;
+    var btn = document.createElement("button");
+    btn.id = "autoplayUnmute";
+    btn.className = "autoplay-unmute";
+    btn.type = "button";
+    btn.innerHTML = '<i class="fa-solid fa-volume-xmark"></i> সাউন্ড চালু করুন';
+    btn.addEventListener("click", function () {
+      var video = document.getElementById("main-hybrid-video-node");
+      var muteBtn = document.getElementById("cv-mute-btn");
+      if (video && video.muted && muteBtn) muteBtn.click();
+      else if (video) video.muted = false;
+      removeAutoplayUnmute();
+    });
+    document.body.appendChild(btn);
+  }
+
+  function watchAutoplaySound() {
+    var video = document.getElementById("main-hybrid-video-node");
+    if (!video) return;
+    function sync() {
+      if (video.muted) showAutoplayUnmute();
+      else removeAutoplayUnmute();
+    }
+    video.addEventListener("volumechange", sync);
+    setTimeout(function () { video.removeEventListener("volumechange", sync); }, 45000);
+    setTimeout(sync, 1200);
+  }
+
+  function autoPlayLastChannel() {
+    if (typeof window.openPlayer !== "function") return;
+    if (typeof currentChannel !== "undefined" && currentChannel) return; // already playing
+    var snapshot = lastPlayedSnapshot();
+    if (!snapshot) return;
+
+    // Prefer the main-grid object when it has loaded: it carries the freshest
+    // verified stream and the app's own probe/proxy handling.
+    var channel = findMain(snapshot) || makeChannel(snapshot, true);
+    try {
+      window.openPlayer(channel);
+    } catch (e) {
+      return;
+    }
+    leToast("শেষবার দেখা চ্যানেল চালু হচ্ছে…");
+    watchAutoplaySound();
+  }
+
+  // Wait briefly for the main playlist so the fresh channel object is used,
+  // but never block auto-play on a slow network.
+  function scheduleAutoPlayLastChannel() {
+    var tries = 0;
+    function wait() {
+      if (typeof currentChannel !== "undefined" && currentChannel) return;
+      if (mainChannels().length || tries >= 24) { autoPlayLastChannel(); return; }
+      tries++;
+      setTimeout(wait, 250);
+    }
+    setTimeout(wait, 400);
+  }
+
   function init() {
     var liveElement = document.getElementById("liveEventsSection");
     var liveRow = document.getElementById("liveEventsRow");
@@ -751,7 +903,9 @@
       element: liveElement,
       row: liveRow,
       count: document.getElementById("leCount"),
+      chips: document.getElementById("leChips"),
       channels: [],
+      _group: "__all__",
       _loaded: true,
       _loading: false,
       _definition: null,
@@ -796,6 +950,7 @@
       renderAll();
     });
     setInterval(syncMainStatuses, 1500);
+    scheduleAutoPlayLastChannel();
   }
 
   if (document.readyState === "loading") {
