@@ -626,10 +626,22 @@ function jsonPlaylistToM3U(data) {
 }
 
 async function fetchPlaylist() {
-  const results = await Promise.all(M3U_SOURCES.map(fetchOnePlaylist));
-  const ok = results.filter(Boolean);
+  // Sources are fetched in parallel, but the page must not wait forever for
+  // the slowest mirror/proxy. Collect results as they arrive and hand back
+  // whatever succeeded after a short deadline; the remaining requests keep
+  // running in the background and warm the cache for the next visit.
+  const ok = [];
+  const tasks = M3U_SOURCES.map(async (sourceDef) => {
+    const result = await fetchOnePlaylist(sourceDef);
+    if (result) ok.push(result);
+    return result;
+  });
+  const all = Promise.all(tasks).catch(() => {});
+  let timer = null;
+  const deadline = new Promise((resolve) => { timer = setTimeout(resolve, 9000); });
+  await Promise.race([all, deadline]).finally(() => clearTimeout(timer));
   if (!ok.length) throw new Error("প্লেলিস্ট লোড করা যায়নি");
-  return ok;
+  return ok.slice();
 }
 
 // ---------- Splash ----------
@@ -3748,6 +3760,7 @@ const ADMIN_PLAYLISTS = [
 
 let adminChannels = [];
 let adminCurrent = null;
+let adminCurrentGroup = "__all__"; // '__all__' | a category (group-title) from the open playlist
 let adminHls = null;
 let adminMpegts = null;
 let adminDash = null;
@@ -3818,6 +3831,11 @@ async function adminOpenPlaylist(def) {
   if (nameEl) nameEl.textContent = def.name || "Admin Playlist";
   const countEl = $("#adminChCount");
   if (countEl) countEl.textContent = "";
+  adminCurrentGroup = "__all__";
+  const searchEl = $("#adminSearch");
+  if (searchEl) searchEl.value = "";
+  const chipsEl = $("#adminChips");
+  if (chipsEl) { chipsEl.innerHTML = ""; chipsEl.classList.add("hidden"); }
   listEl.innerHTML = '<div class="admin-empty"><span class="scan-spinner"></span> লোড হচ্ছে…</div>';
   adminChannels = [];
   adminCurrent = null;
@@ -3831,6 +3849,7 @@ async function adminOpenPlaylist(def) {
       return;
     }
     if (countEl) countEl.textContent = adminChannels.length;
+    renderAdminGroups();
     adminRenderChannels("");
     section.scrollIntoView({ behavior: "smooth", block: "start" });
     requestAnimationFrame(() => { if (adminFloat) adminFloat.refresh(); });
@@ -3841,11 +3860,54 @@ async function adminOpenPlaylist(def) {
   }
 }
 
+function adminGroupName(group) {
+  const g = String(group == null ? "" : group).trim();
+  return g || "Other";
+}
+
+// Same idea as the header's category chips: one chip per channel group in the
+// open playlist. Deliberately no per-chip count here.
+function renderAdminGroups() {
+  const box = $("#adminChips");
+  if (!box) return;
+
+  const seen = new Set();
+  const groups = [];
+  adminChannels.forEach((c) => {
+    const g = adminGroupName(c.group);
+    if (!seen.has(g)) { seen.add(g); groups.push(g); }
+  });
+  groups.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+
+  if (!groups.length) {
+    box.innerHTML = "";
+    box.classList.add("hidden");
+    return;
+  }
+
+  box.classList.remove("hidden");
+  const chips = [{ key: "__all__", label: "সব" }].concat(groups.map((g) => ({ key: g, label: g })));
+  box.innerHTML = chips.map((c) => `
+    <button class="admin-chip${c.key === adminCurrentGroup ? " active" : ""}" type="button" data-group="${adminEsc(c.key)}">${adminEsc(c.label)}</button>`).join("");
+
+  box.querySelectorAll(".admin-chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      adminCurrentGroup = btn.dataset.group || "__all__";
+      renderAdminGroups();
+      adminRenderChannels($("#adminSearch") ? $("#adminSearch").value : "");
+    });
+  });
+}
+
 function adminRenderChannels(query) {
   const body = $("#adminChList");
   if (!body) return;
   const q = (query || "").toLowerCase().trim();
-  const list = q ? adminChannels.filter((c) => c.name.toLowerCase().includes(q)) : adminChannels;
+  const list = adminChannels.filter((c) => {
+    if (adminCurrentGroup !== "__all__" && adminGroupName(c.group) !== adminCurrentGroup) return false;
+    if (!q) return true;
+    return c.name.toLowerCase().includes(q) || (c.group || "").toLowerCase().includes(q);
+  });
   if (!list.length) {
     body.innerHTML = '<div class="admin-empty">কোনো চ্যানেল পাওয়া যায়নি</div>';
     return;
@@ -4722,6 +4784,14 @@ async function init() {
 
   setSplashProgress(20, "প্লেলিস্ট আনা হচ্ছে…");
 
+  // Apply the cached admin config before anything is built, even when the
+  // playlist cache is cold. It controls pinned channels and categories, and
+  // must not depend on the network fetch finishing first.
+  const earlyAdminConfig = getFreshCachedAdminConfig();
+  if (earlyAdminConfig) {
+    try { applyAdminConfigData(earlyAdminConfig); } catch {}
+  }
+
   // Stale-while-revalidate: if every source has a recent cached copy (from a
   // visit within the last 20 minutes), paint the whole grid from that cache
   // immediately — no network wait at all — and hide the splash right away.
@@ -4752,7 +4822,14 @@ async function init() {
   }
 
   try {
-    const [results] = await Promise.all([fetchPlaylist(), fetchAdminConfig()]);
+    // Admin config is a nice-to-have (pins/categories), so cap how long the
+    // first paint is allowed to wait for it instead of blocking behind every
+    // slow CORS proxy. fetchPlaylist already returns partial results on its
+    // own deadline.
+    const [results] = await Promise.all([
+      fetchPlaylist(),
+      withTimeout(fetchAdminConfig(), 7000),
+    ]);
     setSplashProgress(65, "চ্যানেল সাজানো হচ্ছে…");
     CHANNELS = mergeAllChannels(withCustomSource(results)).filter((c) => !ADMIN_HIDDEN_SLUGS.includes(slugify(c.name)));
     if (!CHANNELS.length) throw new Error("empty");
@@ -4876,15 +4953,30 @@ async function copyText(text) {
   } catch { return false; }
 }
 
-// Reads a remote text file the same way the playlists are loaded: direct
-// first, CORS proxies in parallel as fallback.
+// Reads a remote text file the same way the playlists are loaded: direct and
+// CORS proxies race in parallel. As soon as one wins, every losing request is
+// aborted — previously Promise.any left all four slow public proxies running
+// in the background, competing for connections with the images and the player.
 async function toolsFetchText(url) {
-  const tryProxy = async (wrap) => {
-    const res = await fetchWithTimeout(wrap(url), { cache: "no-store" }, 15000);
-    if (!res.ok) throw new Error("bad status " + res.status);
-    return res.text();
-  };
-  return Promise.any(CORS_PROXIES.map(tryProxy));
+  const controllers = [];
+  const attempts = CORS_PROXIES.map((wrap) => {
+    const controller = new AbortController();
+    controllers.push(controller);
+    const timer = setTimeout(() => controller.abort(), 8000);
+    return fetch(wrap(url), { cache: "no-store", signal: controller.signal })
+      .then((res) => {
+        if (!res.ok) throw new Error("bad status " + res.status);
+        return res.text();
+      })
+      .finally(() => clearTimeout(timer));
+  });
+  try {
+    const text = await Promise.any(attempts);
+    controllers.forEach((c) => { try { c.abort(); } catch {} });
+    return text;
+  } catch (e) {
+    throw e;
+  }
 }
 
 function nameFromUrl(u) {
