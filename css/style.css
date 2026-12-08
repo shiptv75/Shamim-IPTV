@@ -1308,11 +1308,11 @@ html[data-theme="light"] .chk-badge.dead{ color:#b91c1c; background: rgba(220,38
   color: var(--text); font-size:12.5px;
 }
 /* Per-row category chips on the homepage playlist sections (XNIPTV, Nafi TV, …).
-   They sit on the same line, right beside the playlist name (no separate bar
-   above/below it). Same .chip look as the header category bar, no counts. */
+   The chip strip fills the whole header line, with a small search box at the
+   far end. Same .chip look as the header category bar, no counts. */
 .le-chips{
   display:flex; align-items:center; gap:6px;
-  flex:0 1 auto; min-width:0; max-width:min(62%, 620px);
+  flex:1 1 auto; min-width:0;
   overflow-x:auto; scroll-behavior:smooth; scrollbar-width:none;
 }
 .le-chips::-webkit-scrollbar{ height:0; }
@@ -1320,6 +1320,22 @@ html[data-theme="light"] .chk-badge.dead{ color:#b91c1c; background: rgba(220,38
   flex-shrink:0; padding:4px 11px; font-size:10.5px; font-weight:600;
   line-height:1.6; cursor:pointer; white-space:nowrap;
 }
+
+/* Small per-section search at the end of the chip line. */
+.le-search{
+  display:flex; align-items:center; gap:6px;
+  flex:0 0 auto; height:28px; padding:0 10px; margin-left:auto;
+  border:1px solid var(--line); border-radius:999px;
+  background: var(--surface); color: var(--muted);
+  transition: border-color .15s, color .15s;
+}
+.le-search:focus-within{ border-color: var(--sig); color: var(--sig); }
+.le-search i{ font-size:10.5px; line-height:1; }
+.le-search input{
+  width:112px; min-width:0; border:0; outline:0; background:none;
+  color: var(--text); font-size:11.5px;
+}
+.le-search input::placeholder{ color: var(--muted-2, var(--muted)); }
 
 /* Shown only when the browser blocked sound on the auto-played last channel. */
 .autoplay-unmute{
@@ -1573,7 +1589,7 @@ html[data-theme="light"] .pg-code{ background:#f7f9fc; color:#1b2733; }
 
 /* the ticker becomes a quiet pill, not a gold marquee */
 .updates-ticker{
-  flex:1 1 260px; min-width:0; height:34px;
+  flex:1 1 100%; min-width:0; height:34px;
   border:1px solid var(--line); border-radius:999px;
   background: var(--surface-2); overflow:hidden;
 }
@@ -1656,7 +1672,8 @@ html[data-theme="light"] .pg-code{ background:#f7f9fc; color:#1b2733; }
 @media (max-width: 860px){
   .live-events-section{ margin:16px 12px; padding:14px 14px 16px; }
   .live-events-header{ gap:10px; }
-  .le-chips{ max-width:58%; }
+  .le-chips{ max-width:100%; }
+  .le-search input{ width:84px; }
   .updates-ticker{ flex-basis:100%; height:32px; }
   .le-card{ width:132px; }
   .le-name{ font-size:11px; min-height:29px; }
