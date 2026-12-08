@@ -557,8 +557,38 @@
 
   function sectionChannels(section) {
     var all = sectionSourceChannels(section);
-    if (!section || !section._group || section._group === "__all__") return all;
-    return all.filter(function (ch) { return sectionGroupName(ch) === section._group; });
+    if (!section) return all;
+    return all.filter(function (ch) { return sectionMatches(section, ch); });
+  }
+
+  // Category chip + per-section search combine: search only looks inside the
+  // selected group (or the whole playlist while "সব" is active).
+  function sectionMatches(section, ch) {
+    if (!section) return true;
+    if (section._group && section._group !== "__all__" && sectionGroupName(ch) !== section._group) return false;
+    var q = section._query;
+    if (q && String((ch && ch.name) || "").toLowerCase().indexOf(q) === -1) return false;
+    return true;
+  }
+
+  function renderSectionSearch(section, all) {
+    var box = section && section.search;
+    if (!box) return;
+    var show = !!(section._loaded && all && all.length);
+    box.classList.toggle("hidden", !show);
+  }
+
+  function setupSectionSearch(section) {
+    var input = section && section.searchInput;
+    if (!input) return;
+    var timer = null;
+    input.addEventListener("input", function () {
+      section._query = String(input.value || "").trim().toLowerCase();
+      // Debounce: the auto-update row can hold 1000+ cards, so filter after the
+      // visitor pauses instead of rebuilding the row on every keypress.
+      clearTimeout(timer);
+      timer = setTimeout(function () { renderSection(section); }, 180);
+    });
   }
 
   // One chip per group-title inside this row (plus "সব"). Chips use the same
@@ -636,15 +666,15 @@
       section.channels = [];
       if (section.count) section.count.textContent = "";
       renderSectionChips(section, []);
+      renderSectionSearch(section, []);
       section.row.innerHTML = '<div class="empty-state"><p>লোড হচ্ছে…</p></div>';
       return;
     }
 
     var all = sectionSourceChannels(section);
     renderSectionChips(section, all);
-    var channels = section._group && section._group !== "__all__"
-      ? all.filter(function (ch) { return sectionGroupName(ch) === section._group; })
-      : all;
+    renderSectionSearch(section, all);
+    var channels = all.filter(function (ch) { return sectionMatches(section, ch); });
     section.channels = channels;
     if (section.count) section.count.textContent = channels.length ? String(channels.length) : "";
     if (section.element) section.element.classList.remove("hidden");
@@ -737,6 +767,10 @@
         '<h2 class="le-label"><span class="le-dot"></span>' + esc(label) +
         ' <span class="le-count"></span></h2>' +
         '<div class="le-chips hidden"></div>' +
+        '<label class="le-search hidden">' +
+          '<i class="fa-solid fa-magnifying-glass"></i>' +
+          '<input type="search" placeholder="Search…" aria-label="Search channels">' +
+        '</label>' +
       "</div>" +
       '<div class="live-events-body"><div class="row-scroll"></div></div>';
     afterElement.parentNode.insertBefore(element, afterElement.nextSibling);
@@ -748,8 +782,11 @@
       row: element.querySelector(".row-scroll"),
       count: element.querySelector(".le-count"),
       chips: element.querySelector(".le-chips"),
+      search: element.querySelector(".le-search"),
+      searchInput: element.querySelector(".le-search input"),
       channels: [],
       _group: "__all__",
+      _query: "",
       _loaded: key === RECENT_TAB,
       _loading: false,
       _definition: null,
@@ -760,6 +797,7 @@
     };
     sections.push(section);
     setupRowScroll(section.row);
+    setupSectionSearch(section);
     return section;
   }
 
@@ -904,8 +942,11 @@
       row: liveRow,
       count: document.getElementById("leCount"),
       chips: document.getElementById("leChips"),
+      search: liveElement.querySelector(".le-search"),
+      searchInput: liveElement.querySelector(".le-search input"),
       channels: [],
       _group: "__all__",
+      _query: "",
       _loaded: true,
       _loading: false,
       _definition: null,
@@ -915,6 +956,7 @@
       _renderToken: 0
     };
     sections = [liveSection];
+    setupSectionSearch(liveSection);
 
     var anchor = liveElement;
     if (typeof ADMIN_PLAYLISTS !== "undefined" && Array.isArray(ADMIN_PLAYLISTS)) {
