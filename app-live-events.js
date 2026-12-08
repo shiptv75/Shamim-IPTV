@@ -764,7 +764,7 @@
     element.className = "row live-events-section playlist-row-section";
     element.innerHTML =
       '<div class="live-events-header">' +
-        '<h2 class="le-label"><span class="le-dot"></span>' + esc(label) +
+        '<h2 class="le-label"><span class="le-dot"></span><span class="le-title">' + esc(label) + '</span>' +
         ' <span class="le-count"></span></h2>' +
         '<div class="le-chips hidden"></div>' +
         '<label class="le-search hidden">' +
