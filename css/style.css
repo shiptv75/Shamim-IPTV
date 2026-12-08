@@ -1312,7 +1312,7 @@ html[data-theme="light"] .chk-badge.dead{ color:#b91c1c; background: rgba(220,38
    far end. Same .chip look as the header category bar, no counts. */
 .le-chips{
   display:flex; align-items:center; gap:6px;
-  flex:1 1 auto; min-width:0;
+  flex:1 1 0%; min-width:0;
   overflow-x:auto; scroll-behavior:smooth; scrollbar-width:none;
 }
 .le-chips::-webkit-scrollbar{ height:0; }
@@ -1556,7 +1556,7 @@ html[data-theme="light"] .pg-code{ background:#f7f9fc; color:#1b2733; }
 }
 
 .live-events-header{
-  display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+  display:flex; align-items:center; gap:12px; flex-wrap:nowrap;
   height:auto; margin:0 0 14px; padding:0 0 12px;
   border:0; border-bottom:1px solid var(--line);
   border-radius:0; background:none; overflow:visible;
@@ -1564,9 +1564,12 @@ html[data-theme="light"] .pg-code{ background:#f7f9fc; color:#1b2733; }
 
 .le-label{
   display:flex; align-items:center; gap:9px; margin:0; padding:0;
-  background:none; color: var(--text); flex-shrink:0;
+  background:none; color: var(--text); flex:0 0 auto; min-width:0;
   font-family: var(--font-display); font-weight:700; font-size:15px;
   letter-spacing:.3px; white-space:nowrap;
+}
+.le-title{
+  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
 
 .le-dot{
@@ -1580,6 +1583,7 @@ html[data-theme="light"] .pg-code{ background:#f7f9fc; color:#1b2733; }
 }
 
 .le-count{
+  flex:0 0 auto;
   font-family: var(--font-mono); font-size:10.5px; font-weight:700; line-height:1;
   padding:4px 8px; border-radius:999px;
   color: var(--sig); background: rgba(0,201,122,.12);
@@ -1589,7 +1593,8 @@ html[data-theme="light"] .pg-code{ background:#f7f9fc; color:#1b2733; }
 
 /* the ticker becomes a quiet pill, not a gold marquee */
 .updates-ticker{
-  flex:1 1 100%; min-width:0; height:34px;
+  flex:0 0 auto; width:100%; min-width:0; height:34px;
+  margin:0 0 12px;
   border:1px solid var(--line); border-radius:999px;
   background: var(--surface-2); overflow:hidden;
 }
@@ -1671,10 +1676,12 @@ html[data-theme="light"] .pg-code{ background:#f7f9fc; color:#1b2733; }
 
 @media (max-width: 860px){
   .live-events-section{ margin:16px 12px; padding:14px 14px 16px; }
-  .live-events-header{ gap:10px; }
+  .live-events-header{ gap:8px; }
+  .le-label{ flex:0 1 auto; max-width:46%; }
   .le-chips{ max-width:100%; }
-  .le-search input{ width:84px; }
-  .updates-ticker{ flex-basis:100%; height:32px; }
+  .le-search{ height:26px; padding:0 8px; }
+  .le-search input{ width:64px; }
+  .updates-ticker{ height:32px; }
   .le-card{ width:132px; }
   .le-name{ font-size:11px; min-height:29px; }
 }
