@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="bn">
+<html lang="en">
 <head>
 <script>
 /* apply the saved theme BEFORE first paint, so there is no dark→light flash on load */
@@ -8,14 +8,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Shamim IPTV — Live TV Streaming</title>
-<meta name="description" content="বাংলাদেশ ও ভারতের সব লাইভ টিভি চ্যানেল, খেলা, খবর ও সিনেমা এক জায়গায়।">
+<meta name="description" content="All live TV channels from Bangladesh and India — sports, news and movies in one place.">
 <meta name="theme-color" content="#0d9e3f">
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
 
-<link rel="stylesheet" href="css/style.css?v=20261209a">
+<link rel="stylesheet" href="css/style.css?v=20261209b">
 </head>
 <body>
 
@@ -43,27 +43,31 @@
 
     <div class="topbar-search">
       <svg viewBox="0 0 24 24" width="18" height="18"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2" fill="none"/><path d="M21 21l-3.8-3.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-      <input id="searchInput" type="text" placeholder="চ্যানেল খুঁজুন…" autocomplete="off">
-      <button id="searchClear" class="search-clear hidden" aria-label="মুছুন">✕</button>
+      <input id="searchInput" type="text" placeholder="Search channels…" autocomplete="off">
+      <button id="searchClear" class="search-clear hidden" aria-label="Clear">✕</button>
     </div>
 
     <div class="topbar-right">
-      <button id="offToggleBtn" class="off-toggle-btn" title="অফ চ্যানেলও দেখাও" aria-pressed="false">
+      <button id="offToggleBtn" class="off-toggle-btn" title="Show OFF channels too" aria-pressed="false">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/><path class="off-toggle-slash" d="M3 3l18 18"/></svg>
-        <span class="only-desktop-label off-toggle-label">শুধু চালু</span>
+        <span class="only-desktop-label off-toggle-label">ON only</span>
       </button>
-      <button id="toolsBtn" class="server-filter-btn tools-btn" title="Tools — M3U Checker ও সেভ করা প্লেলিস্ট" aria-pressed="false">
+      <button id="toolsBtn" class="server-filter-btn tools-btn" title="Tools — M3U Checker and saved playlists" aria-pressed="false">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4 2.6-2.6z"/></svg>
         <span class="only-desktop-label">Tools</span>
       </button>
       <div class="server-filter-wrap">
-        <button id="serverFilterBtn" class="server-filter-btn" title="সার্ভার/সোর্স ফিল্টার">
+        <button id="serverFilterBtn" class="server-filter-btn" title="Server/source filter">
           <svg viewBox="0 0 24 24" width="16" height="16"><rect x="3" y="4" width="18" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="3" y="14" width="18" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="7" cy="7" r="1" fill="currentColor"/><circle cx="7" cy="17" r="1" fill="currentColor"/></svg>
-          <span class="only-desktop-label">সার্ভার</span>
+          <span class="only-desktop-label">Servers</span>
         </button>
         <div id="serverFilterMenu" class="server-filter-menu"></div>
       </div>
-      <button id="themeBtn" class="server-filter-btn theme-btn" type="button" title="লাইট থিমে যান" aria-label="থিম পরিবর্তন করুন" aria-pressed="false">
+      <button id="accountBtn" class="server-filter-btn account-btn" type="button" title="Log in / create account" aria-haspopup="dialog">
+        <span class="account-avatar" id="accountBtnAvatar"><i class="fa-regular fa-user"></i></span>
+        <span class="only-desktop-label" id="accountBtnLabel">Log in</span>
+      </button>
+      <button id="themeBtn" class="server-filter-btn theme-btn" type="button" title="Switch to light theme" aria-label="Change theme" aria-pressed="false">
         <svg class="ico-sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
         <svg class="ico-moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
       </button>
@@ -73,13 +77,13 @@
 
   <!-- Category chip bar -->
   <div class="chip-bar-wrap">
-    <button id="chipArrowLeft" class="chip-arrow chip-arrow-left hidden" aria-label="বামে স্ক্রল করুন">
+    <button id="chipArrowLeft" class="chip-arrow chip-arrow-left hidden" aria-label="Scroll left">
       <svg viewBox="0 0 24 24" width="18" height="18"><path d="M15 6l-6 6 6 6" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
     <nav class="chip-bar" id="chipBar">
       <!-- filled by JS -->
     </nav>
-    <button id="chipArrowRight" class="chip-arrow chip-arrow-right" aria-label="ডানে স্ক্রল করুন">
+    <button id="chipArrowRight" class="chip-arrow chip-arrow-right" aria-label="Scroll right">
       <svg viewBox="0 0 24 24" width="18" height="18"><path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
   </div>
@@ -115,18 +119,18 @@
 
           <!-- Settings menu: channel list, servers, quality, screenshot, PiP -->
           <div class="cv-settings-menu" id="cv-settings-menu">
-            <div class="cv-settings-head"><i class="fa-solid fa-gear"></i> সেটিংস</div>
-            <button class="cv-settings-row" type="button" onclick="cvOpenChannelListFromSettings()"><i class="fa-solid fa-list"></i><span>চ্যানেল লিস্ট</span></button>
-            <div class="cv-settings-section">সার্ভার</div>
+            <div class="cv-settings-head"><i class="fa-solid fa-gear"></i> Settings</div>
+            <button class="cv-settings-row" type="button" onclick="cvOpenChannelListFromSettings()"><i class="fa-solid fa-list"></i><span>Channel list</span></button>
+            <div class="cv-settings-section">Servers</div>
             <div class="cv-settings-servers" id="cv-server-list"></div>
             <div class="cv-settings-row cv-settings-row-select">
-              <i class="fa-solid fa-sliders"></i><span>কোয়ালিটি</span>
+              <i class="fa-solid fa-sliders"></i><span>Quality</span>
               <select class="cv-quality-select" disabled="disabled" id="cv-quality-select" onchange="cvSetQuality(this.value)">
                 <option value="-1">Auto</option>
               </select>
             </div>
-            <button class="cv-settings-row" type="button" onclick="cvTakeScreenshot()"><i class="fa-solid fa-camera"></i><span>স্ক্রিনশট</span></button>
-            <button class="cv-settings-row" type="button" onclick="cvTogglePip()"><i class="fa-solid fa-clone"></i><span>পিকচার-ইন-পিকচার</span></button>
+            <button class="cv-settings-row" type="button" onclick="cvTakeScreenshot()"><i class="fa-solid fa-camera"></i><span>Screenshot</span></button>
+            <button class="cv-settings-row" type="button" onclick="cvTogglePip()"><i class="fa-solid fa-clone"></i><span>Picture-in-picture</span></button>
           </div>
 
           <!-- Loading ring -->
@@ -159,9 +163,9 @@
                 </div>
               </div>
               <div class="cv-ctrl-side cv-ctrl-right">
-                <button class="cv-btn cv-btn-tools" id="cv-rotate-btn" onclick="cvToggleRotation()" title="ঘোরান / Orientation"><i class="fa-solid fa-rotate-right"></i></button>
-                <button class="cv-btn cv-btn-tools" id="cv-fit-btn" onclick="cvToggleFit()" title="অ্যাসপেক্ট / Screen fit"><i class="fa-solid fa-crop-simple"></i></button>
-                <button class="cv-btn cv-btn-settings" id="cv-settings-btn" onclick="cvToggleSettings(event)" title="সেটিংস" aria-label="সেটিংস" aria-expanded="false"><i class="fa-solid fa-gear"></i></button>
+                <button class="cv-btn cv-btn-tools" id="cv-rotate-btn" onclick="cvToggleRotation()" title="Rotate / Orientation"><i class="fa-solid fa-rotate-right"></i></button>
+                <button class="cv-btn cv-btn-tools" id="cv-fit-btn" onclick="cvToggleFit()" title="Aspect / Screen fit"><i class="fa-solid fa-crop-simple"></i></button>
+                <button class="cv-btn cv-btn-settings" id="cv-settings-btn" onclick="cvToggleSettings(event)" title="Settings" aria-label="Settings" aria-expanded="false"><i class="fa-solid fa-gear"></i></button>
                 <button class="cv-btn cv-btn-fs" onclick="cvToggleFullscreen()" title="Fullscreen (F)"><i class="fa-solid fa-expand" id="cv-fs-icon"></i></button>
               </div>
             </div>
@@ -200,19 +204,19 @@
           </div>
 
           <div class="cv-settings-menu" id="sp-settings-menu">
-            <div class="cv-settings-head"><i class="fa-solid fa-gear"></i> সেটিংস</div>
-            <button class="cv-settings-row" type="button" onclick="spOpenChannelList()"><i class="fa-solid fa-list"></i><span>চ্যানেল লিস্ট</span></button>
-            <div class="cv-settings-section">সার্ভার</div>
+            <div class="cv-settings-head"><i class="fa-solid fa-gear"></i> Settings</div>
+            <button class="cv-settings-row" type="button" onclick="spOpenChannelList()"><i class="fa-solid fa-list"></i><span>Channel list</span></button>
+            <div class="cv-settings-section">Servers</div>
             <div class="cv-settings-servers" id="sp-server-list"></div>
             <div class="cv-settings-row cv-settings-row-select">
-              <i class="fa-solid fa-sliders"></i><span>কোয়ালিটি</span>
+              <i class="fa-solid fa-sliders"></i><span>Quality</span>
               <select class="cv-quality-select" disabled="disabled" id="sp-quality-select" onchange="spSetQuality(this.value)">
                 <option value="-1">Auto</option>
               </select>
             </div>
-            <button class="cv-settings-row" type="button" onclick="spTakeScreenshot()"><i class="fa-solid fa-camera"></i><span>স্ক্রিনশট</span></button>
-            <button class="cv-settings-row" type="button" onclick="spTogglePip()"><i class="fa-solid fa-clone"></i><span>পিকচার-ইন-পিকচার</span></button>
-            <button class="cv-settings-row cv-settings-close" type="button" onclick="closeSplitChannel()"><i class="fa-solid fa-xmark"></i><span>স্লট বন্ধ করুন</span></button>
+            <button class="cv-settings-row" type="button" onclick="spTakeScreenshot()"><i class="fa-solid fa-camera"></i><span>Screenshot</span></button>
+            <button class="cv-settings-row" type="button" onclick="spTogglePip()"><i class="fa-solid fa-clone"></i><span>Picture-in-picture</span></button>
+            <button class="cv-settings-row cv-settings-close" type="button" onclick="closeSplitChannel()"><i class="fa-solid fa-xmark"></i><span>Close slot</span></button>
           </div>
 
           <div class="cv-controls" id="sp-controls">
@@ -236,7 +240,7 @@
                 <input class="cv-vol-slider" id="sp-vol-slider" max="1" min="0" oninput="spSetVolume(this.value)" step="0.05" type="range" value="1">
               </div>
               <div class="cv-spacer"></div>
-              <button class="cv-btn cv-btn-settings" id="sp-settings-btn" onclick="spToggleSettings(event)" title="সেটিংস" aria-label="সেটিংস" aria-expanded="false"><i class="fa-solid fa-gear"></i></button>
+              <button class="cv-btn cv-btn-settings" id="sp-settings-btn" onclick="spToggleSettings(event)" title="Settings" aria-label="Settings" aria-expanded="false"><i class="fa-solid fa-gear"></i></button>
               <button class="cv-btn cv-btn-fs" onclick="spToggleFullscreen()" title="Fullscreen"><i class="fa-solid fa-expand" id="sp-fs-icon"></i></button>
             </div>
           </div>
@@ -262,9 +266,9 @@
 
       <div id="emptyState" class="empty-state hidden">
         <div class="empty-mark">📡</div>
-        <p id="emptyStateText">কোনো চ্যানেল পাওয়া যায়নি</p>
-        <span id="emptyStateHint">অন্য নামে খুঁজে দেখুন</span>
-        <button id="emptyRevealOff" class="empty-reveal-btn hidden">অফ চ্যানেলগুলোও দেখাও</button>
+        <p id="emptyStateText">No channels found</p>
+        <span id="emptyStateHint">Try another name</span>
+        <button id="emptyRevealOff" class="empty-reveal-btn hidden">Show OFF channels too</button>
       </div>
     </div>
   </div>
@@ -329,7 +333,7 @@
               <label class="chk-label"><i class="fa-solid fa-bolt"></i> Single stream / playlist URL</label>
               <input id="chkSingleUrl" class="tools-input" type="text" placeholder="https://example.com/stream.m3u8" autocomplete="off">
               <label class="chk-label"><i class="fa-solid fa-table-list"></i> M3U / URL / HTML bulk</label>
-              <textarea id="chkBulk" class="tools-input chk-bulk" placeholder="M3U টেক্সট, প্লেলিস্ট/স্ট্রিম URL (প্রতি লাইনে একটা) বা HTML পেস্ট করুন…"></textarea>
+              <textarea id="chkBulk" class="tools-input chk-bulk" placeholder="Paste M3U text, playlist/stream URLs (one per line), or HTML…"></textarea>
               <div class="chk-btn-row chk-main-actions">
                 <button id="chkPlayBtn" class="btn-solid" type="button"><i class="fa-solid fa-play"></i> Play</button>
                 <button id="chkCheckAllBtn" class="btn-outline" type="button"><i class="fa-solid fa-circle-check"></i> Check All</button>
@@ -381,7 +385,7 @@
       <section id="adminPlayerSection" class="tools-card admin-player-card hidden">
         <div class="admin-player-head">
           <span id="adminPlaylistName">Admin Playlist</span>
-          <button id="adminPlayerClose" class="pl-store-btn del" type="button" title="বন্ধ করুন"><i class="fa-solid fa-xmark"></i></button>
+          <button id="adminPlayerClose" class="pl-store-btn del" type="button" title="Close"><i class="fa-solid fa-xmark"></i></button>
         </div>
         <div class="admin-player-body">
           <div class="admin-player-col" id="adminPlayerCol">
@@ -426,7 +430,7 @@
       <div class="tools-card">
         <div class="tools-card-head green"><i class="fa-solid fa-table-cells"></i> Routine Image Maker</div>
         <div class="tools-card-body pg-entry-body">
-          <p class="pg-entry-text">ক্লাস ও পরীক্ষার রুটিনের নিয়ন/প্লেট স্টাইলের ইমেজ বানান — ব্যাকগ্রাউন্ড, সারি-কলাম ও সব লেখা নিজের মতো বদলে PNG ডাউনলোড করুন।</p>
+          <p class="pg-entry-text">Build neon/plate-style images for class and exam routines — change the background, rows, columns and all text, then download as PNG.</p>
           <a class="btn-solid" href="tools/routine-maker.html" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:6px;text-decoration:none"><i class="fa-solid fa-wand-magic-sparkles"></i> Open Routine Maker</a>
         </div>
       </div>
@@ -461,12 +465,12 @@
             <div class="chk-col">
               <label class="chk-label"><i class="fa-solid fa-1"></i> Playlist A — URL or paste</label>
               <input id="cmpUrlA" class="tools-input" type="text" placeholder="https://example.com/a.m3u" autocomplete="off">
-              <textarea id="cmpTextA" class="tools-input chk-bulk" placeholder="…অথবা M3U টেক্সট পেস্ট করুন"></textarea>
+              <textarea id="cmpTextA" class="tools-input chk-bulk" placeholder="…or paste M3U text"></textarea>
             </div>
             <div class="chk-col">
               <label class="chk-label"><i class="fa-solid fa-2"></i> Playlist B — URL or paste</label>
               <input id="cmpUrlB" class="tools-input" type="text" placeholder="https://example.com/b.m3u" autocomplete="off">
-              <textarea id="cmpTextB" class="tools-input chk-bulk" placeholder="…অথবা M3U টেক্সট পেস্ট করুন"></textarea>
+              <textarea id="cmpTextB" class="tools-input chk-bulk" placeholder="…or paste M3U text"></textarea>
             </div>
           </div>
           <div class="chk-btn-row" style="margin-top:12px;">
@@ -497,7 +501,7 @@
     <div class="pg-wrap">
 
       <div class="pg-topbar">
-        <button id="pgBackBtn" class="btn-outline pg-back" type="button" title="Tools-এ ফিরে যান"><i class="fa-solid fa-arrow-left"></i> Tools</button>
+        <button id="pgBackBtn" class="btn-outline pg-back" type="button" title="Back to Tools"><i class="fa-solid fa-arrow-left"></i> Tools</button>
         <input id="pgName" class="tools-input pg-name" type="text" placeholder="Project name" autocomplete="off">
         <div class="pg-actions">
           <button id="pgRunBtn" class="btn-solid" type="button"><i class="fa-solid fa-play"></i> Run</button>
@@ -541,7 +545,7 @@
   <!-- ===== FOOTER (full width, below player + sidebar) ===== -->
   <footer class="site-footer">
     <div class="footer-side footer-left">
-      <div class="visitor-counter" id="visitorCounter" title="মোট ভিজিট">
+      <div class="visitor-counter" id="visitorCounter" title="Total visits">
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
         <span id="visitorCountText">…</span>
       </div>
@@ -559,6 +563,95 @@
       </a>
     </div>
   </footer>
+
+  <!-- ===== AUTH: log in / create account ===== -->
+  <div id="authModal" class="auth-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+    <div class="auth-card">
+      <button id="authClose" class="auth-close" type="button" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+      <div class="auth-brand">SHAMIM<span>IPTV</span></div>
+      <h2 id="authTitle" class="auth-title">Your account</h2>
+      <p id="authSub" class="auth-sub">Log in to unlock your favorites, watch history and more.</p>
+
+      <div class="auth-tabs" role="tablist">
+        <button id="authTabLogin" class="auth-tab active" type="button" role="tab" aria-selected="true">Log in</button>
+        <button id="authTabRegister" class="auth-tab" type="button" role="tab" aria-selected="false">Create account</button>
+      </div>
+
+      <form id="authLoginForm" class="auth-form" autocomplete="on">
+        <label class="auth-field">
+          <span>Username</span>
+          <input id="authLoginUser" type="text" autocomplete="username" placeholder="Your username" required>
+        </label>
+        <label class="auth-field">
+          <span>Password</span>
+          <input id="authLoginPass" type="password" autocomplete="current-password" placeholder="Your password" required>
+        </label>
+        <p id="authLoginError" class="auth-error" role="alert"></p>
+        <button type="submit" class="btn-solid auth-submit">Log in</button>
+      </form>
+
+      <form id="authRegisterForm" class="auth-form hidden" autocomplete="on">
+        <label class="auth-field">
+          <span>Username</span>
+          <input id="authRegUser" type="text" autocomplete="username" placeholder="3–20 letters or numbers" maxlength="20" required>
+        </label>
+        <label class="auth-field">
+          <span>Password</span>
+          <input id="authRegPass" type="password" autocomplete="new-password" placeholder="At least 6 characters" minlength="6" required>
+        </label>
+        <label class="auth-field">
+          <span>Confirm password</span>
+          <input id="authRegPass2" type="password" autocomplete="new-password" placeholder="Repeat the password" minlength="6" required>
+        </label>
+        <p id="authRegError" class="auth-error" role="alert"></p>
+        <button type="submit" class="btn-solid auth-submit">Create account</button>
+      </form>
+
+      <p class="auth-note"><i class="fa-solid fa-lock"></i> Accounts and passwords stay in this browser only — nothing is sent to a server.</p>
+    </div>
+  </div>
+
+  <!-- ===== MY ACCOUNT: favorites, watch history, extras ===== -->
+  <div id="accountModal" class="auth-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="acctName">
+    <div class="auth-card acct-card">
+      <button id="acctClose" class="auth-close" type="button" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+      <div class="acct-head">
+        <div class="acct-avatar" id="acctAvatar">S</div>
+        <div class="acct-id">
+          <h2 class="acct-name" id="acctName">Account</h2>
+          <p class="acct-since" id="acctSince">Member since —</p>
+        </div>
+        <div class="acct-head-actions">
+          <button id="acctResume" class="btn-solid" type="button"><i class="fa-solid fa-play"></i> Resume last</button>
+          <button id="acctLogout" class="btn-outline" type="button"><i class="fa-solid fa-right-from-bracket"></i> Log out</button>
+        </div>
+      </div>
+
+      <div class="acct-stats">
+        <div class="acct-stat"><b id="acctFavCount">0</b><span>Favorites</span></div>
+        <div class="acct-stat"><b id="acctHistCount">0</b><span>Watch history</span></div>
+        <div class="acct-stat"><b id="acctLast">—</b><span>Last played</span></div>
+      </div>
+
+      <div class="acct-tools">
+        <button id="acctExport" class="btn-outline" type="button"><i class="fa-solid fa-file-arrow-down"></i> Export data</button>
+        <button id="acctImport" class="btn-outline" type="button"><i class="fa-solid fa-file-arrow-up"></i> Import data</button>
+        <button id="acctClearHist" class="btn-outline acct-danger" type="button"><i class="fa-solid fa-trash-can"></i> Clear history</button>
+        <input id="acctImportFile" type="file" accept="application/json,.json" hidden>
+      </div>
+
+      <div class="acct-lists">
+        <section class="acct-section">
+          <h3><i class="fa-solid fa-heart"></i> Favorites <span id="acctFavBadge" class="acct-badge"></span></h3>
+          <div id="acctFavList" class="acct-list"></div>
+        </section>
+        <section class="acct-section">
+          <h3><i class="fa-solid fa-clock-rotate-left"></i> Watch history <span id="acctHistBadge" class="acct-badge"></span></h3>
+          <div id="acctHistList" class="acct-list"></div>
+        </section>
+      </div>
+    </div>
+  </div>
 </div>
 
 <div id="toast" class="toast hidden"></div>
@@ -567,7 +660,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.15/hls.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mpegts.js/1.7.3/mpegts.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dashjs/5.3.0/legacy/umd/dash.all.min.js"></script>
-<script src="js/app.js?v=20261209a"></script>
-<script src="app-live-events.js?v=20261209a"></script>
+<script src="js/app.js?v=20261209b"></script>
+<script src="app-live-events.js?v=20261209b"></script>
 </body>
 </html>

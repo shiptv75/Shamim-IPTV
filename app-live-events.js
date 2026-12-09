@@ -148,6 +148,22 @@
     return mainMap().get(ch.id) || null;
   }
 
+  // Account favorites/history can point at channels that only exist in a
+  // homepage row (not the main grid), so expose a lookup that covers both.
+  window.shamimFindChannel = function (id) {
+    if (!id) return null;
+    var fromMain = mainMap().get(id);
+    if (fromMain) return fromMain;
+    var found = null;
+    sections.forEach(function (section) {
+      if (found) return;
+      (section.channels || []).forEach(function (ch) {
+        if (!found && ch && ch.id === id) found = ch;
+      });
+    });
+    return found;
+  };
+
   function tagSection(ch, tags) {
     if (!ch) return;
     if (!ch._sectionTags) ch._sectionTags = new Set();
@@ -404,16 +420,25 @@
     return result;
   }
 
+  // The signed-in account keeps its own favorites and watch history; guests
+  // keep the original keys. app.js exposes these resolvers.
+  function recentStoreKey() {
+    return typeof window.recentKey === "function" ? window.recentKey() : RECENT_KEY;
+  }
+  function favStoreKey() {
+    if (typeof window.favKey === "function") return window.favKey();
+    return typeof LS_FAV !== "undefined" ? LS_FAV : "obiram_favorites";
+  }
+
   function recentAndFavoriteChannels() {
-    var result = readJSON(RECENT_KEY, []).map(function (item) { return makeChannel(item, true); });
-    var favKey = typeof LS_FAV !== "undefined" ? LS_FAV : "obiram_favorites";
+    var result = readJSON(recentStoreKey(), []).map(function (item) { return makeChannel(item, true); });
     var pool = mainChannels().slice();
     sections.forEach(function (section) {
       if (section.key === RECENT_TAB) return;
       (section.channels || []).forEach(function (ch) { pool.push(ch); });
     });
 
-    readJSON(favKey, []).forEach(function (id) {
+    readJSON(favStoreKey(), []).forEach(function (id) {
       var found = pool.find(function (ch) { return ch.id === id; });
       if (found && !result.some(function (ch) { return ch.id === found.id; })) {
         result.push(makeChannel(found, true));
@@ -425,7 +450,7 @@
   function recordRecent(channel) {
     if (!channel || !channel.name) return;
     var snapshot = makeChannel(channel, true);
-    var list = readJSON(RECENT_KEY, []).filter(function (item) { return item.id !== snapshot.id; });
+    var list = readJSON(recentStoreKey(), []).filter(function (item) { return item.id !== snapshot.id; });
     list.unshift({
       id: snapshot.id,
       name: snapshot.name,
@@ -435,7 +460,7 @@
       sourceTags: Array.from(snapshot.sourceTags || []),
       at: Date.now()
     });
-    writeJSON(RECENT_KEY, list.slice(0, RECENT_LIMIT));
+    writeJSON(recentStoreKey(), list.slice(0, RECENT_LIMIT));
     var recents = sections.find(function (section) { return section.key === RECENT_TAB; });
     if (recents) renderSection(recents);
   }
@@ -518,7 +543,7 @@
           enqueueProbe(channel, true);
         }
         updateBadge(channel);
-        leToast("OFF চ্যানেলটি আবার যাচাই করা হচ্ছে…");
+        leToast("Re-checking the OFF channel…");
         return;
       }
       // "checking" is not a verdict. Let the player do its own fresh proof so a
@@ -562,7 +587,7 @@
   }
 
   // Category chip + per-section search combine: search only looks inside the
-  // selected group (or the whole playlist while "সব" is active).
+  // selected group (or the whole playlist while "All" is active).
   function sectionMatches(section, ch) {
     if (!section) return true;
     if (section._group && section._group !== "__all__" && sectionGroupName(ch) !== section._group) return false;
@@ -591,7 +616,7 @@
     });
   }
 
-  // One chip per group-title inside this row (plus "সব"). Chips use the same
+  // One chip per group-title inside this row (plus "All"). Chips use the same
   // .chip look as the header category bar and deliberately show no counts.
   function renderSectionChips(section, all) {
     var box = section && section.chips;
@@ -619,7 +644,7 @@
     }
 
     box.classList.remove("hidden");
-    var chips = [{ key: "__all__", label: "সব" }].concat(groups.map(function (g) {
+    var chips = [{ key: "__all__", label: "All" }].concat(groups.map(function (g) {
       return { key: g, label: g };
     }));
     box.innerHTML = chips.map(function (c) {
@@ -667,7 +692,7 @@
       if (section.count) section.count.textContent = "";
       renderSectionChips(section, []);
       renderSectionSearch(section, []);
-      section.row.innerHTML = '<div class="empty-state"><p>লোড হচ্ছে…</p></div>';
+      section.row.innerHTML = '<div class="empty-state"><p>Loading…</p></div>';
       return;
     }
 
@@ -734,6 +759,10 @@
       section._loading = false;
       section._loaded = true;
       refreshSection(section);
+      // Favorites can live in a playlist row that loads later; recompute the
+      // recents/favorites row once more data is available.
+      var recents = sections.find(function (item) { return item.key === RECENT_TAB; });
+      if (recents && recents !== section) refreshSection(recents);
     });
   }
 
@@ -852,7 +881,7 @@
 
   // ---- always auto-play the last watched channel on page load ----
   function lastPlayedSnapshot() {
-    var list = readJSON(RECENT_KEY, []);
+    var list = readJSON(recentStoreKey(), []);
     for (var i = 0; i < list.length; i++) {
       var item = list[i];
       if (item && item.sources && item.sources.length) return item;
@@ -874,7 +903,7 @@
     btn.id = "autoplayUnmute";
     btn.className = "autoplay-unmute";
     btn.type = "button";
-    btn.innerHTML = '<i class="fa-solid fa-volume-xmark"></i> সাউন্ড চালু করুন';
+    btn.innerHTML = '<i class="fa-solid fa-volume-xmark"></i>Turn on sound';
     btn.addEventListener("click", function () {
       var video = document.getElementById("main-hybrid-video-node");
       var muteBtn = document.getElementById("cv-mute-btn");
@@ -911,7 +940,7 @@
     } catch (e) {
       return;
     }
-    leToast("শেষবার দেখা চ্যানেল চালু হচ্ছে…");
+    leToast("Resuming your last channel…");
     watchAutoplaySound();
   }
 
@@ -971,6 +1000,14 @@
     startGlobalScroll();
     setupCardObserver();
     hookSiteFunctions();
+    // Favorites/history can change from the grid, the account panel or a
+    // backup import; keep the "Last Watched & Favs" row in sync immediately.
+    ["shamim:favorites-changed", "shamim:account-data-changed"].forEach(function (name) {
+      document.addEventListener(name, function () {
+        var recents = sections.find(function (section) { return section.key === RECENT_TAB; });
+        if (recents) renderSection(recents);
+      });
+    });
     observeSections();
     // Very old browsers without IntersectionObserver cannot lazy-load safely;
     // fall back to loading every row up front.
