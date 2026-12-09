@@ -324,6 +324,537 @@ function saveJSON(key, val) {
   try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
 }
 
+// =====================================================================
+// ACCOUNTS (client-side, per browser)
+// No backend exists, so login is intentionally local: accounts, favorites
+// and watch history are stored in localStorage. Passwords are never stored
+// in plain text — only a salted SHA-256 hash. Logging in switches favorites
+// and history to that account's own namespace, and unlocks "My Account".
+// =====================================================================
+const AUTH_USERS_KEY = "shamim_accounts_v1";
+const AUTH_SESSION_KEY = "shamim_session_v1";
+const AUTH_OPEN_FLAG = "shamim_open_account_v1";
+const AUTH_RECENT_BASE = "shamim_last_watched_v1";
+
+let _accountWired = false;
+let _userCacheReady = false;
+let _cachedUser = null;
+
+function authUsers() {
+  const list = loadJSON(AUTH_USERS_KEY, []);
+  return Array.isArray(list) ? list.filter((u) => u && typeof u.u === "string" && u.u) : [];
+}
+function authSaveUsers(list) { saveJSON(AUTH_USERS_KEY, list); }
+function authFind(name) {
+  const key = String(name || "").trim().toLowerCase();
+  if (!key) return null;
+  return authUsers().find((u) => u.u.toLowerCase() === key) || null;
+}
+function currentUser() {
+  if (_userCacheReady) return _cachedUser;
+  _userCacheReady = true;
+  const session = loadJSON(AUTH_SESSION_KEY, null);
+  const account = session && session.u ? authFind(session.u) : null;
+  _cachedUser = account ? account.u : null;
+  return _cachedUser;
+}
+function authKeyFor(base, username) {
+  return base + "::u:" + String(username || "").trim().toLowerCase();
+}
+function acctKey(base) {
+  const user = currentUser();
+  return user ? authKeyFor(base, user) : base;
+}
+function favKey() { return acctKey(LS_FAV); }
+function recentKey() { return acctKey(AUTH_RECENT_BASE); }
+// app-live-events.js asks for these so the homepage rows always use the
+// signed-in account's favorites and history (guest data when logged out).
+window.favKey = favKey;
+window.recentKey = recentKey;
+
+function authRandomSalt() {
+  try {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return String(Date.now()) + Math.random().toString(16).slice(2);
+  }
+}
+function authFallbackHash(text) {
+  let h1 = 5381, h2 = 52711;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = ((h1 << 5) + h1 + c) >>> 0;
+    h2 = ((h2 << 5) + h2 ^ c) >>> 0;
+  }
+  return "f" + h1.toString(16) + h2.toString(16);
+}
+function authHash(password, salt) {
+  const text = salt + "::" + password;
+  if (window.crypto && crypto.subtle && window.TextEncoder) {
+    return crypto.subtle
+      .digest("SHA-256", new TextEncoder().encode(text))
+      .then((buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join(""))
+      .catch(() => authFallbackHash(text));
+  }
+  return Promise.resolve(authFallbackHash(text));
+}
+
+function authEsc(v) {
+  return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function authTimeAgo(ts) {
+  if (!ts) return "—";
+  const diff = Math.max(0, Date.now() - Number(ts));
+  const mins = Math.floor(diff / 60000);
+  const hours = Math.floor(mins / 60);
+  const days = Math.floor(hours / 24);
+  if (days > 0) return days + (days === 1 ? " day ago" : " days ago");
+  if (hours > 0) return hours + (hours === 1 ? " hour ago" : " hours ago");
+  if (mins > 0) return mins + (mins === 1 ? " minute ago" : " minutes ago");
+  return "just now";
+}
+
+function updateAccountButton() {
+  const user = currentUser();
+  const btn = document.getElementById("accountBtn");
+  const avatar = document.getElementById("accountBtnAvatar");
+  const label = document.getElementById("accountBtnLabel");
+  if (btn) {
+    btn.title = user ? "My account — " + user : "Log in / create account";
+    btn.classList.toggle("logged-in", !!user);
+  }
+  if (avatar) {
+    avatar.innerHTML = user
+      ? authEsc(user.slice(0, 1).toUpperCase())
+      : '<i class="fa-regular fa-user"></i>';
+  }
+  if (label) label.textContent = user || "Log in";
+}
+
+function openAuthModal(mode) {
+  const modal = document.getElementById("authModal");
+  if (!modal) return;
+  modal.classList.remove("hidden");
+  document.body.classList.add("auth-open");
+  setAuthTab(mode === "register" ? "register" : "login");
+  setTimeout(() => {
+    const input = document.getElementById(mode === "register" ? "authRegUser" : "authLoginUser");
+    if (input) input.focus();
+  }, 60);
+}
+function closeAuthModal() {
+  const modal = document.getElementById("authModal");
+  if (modal) modal.classList.add("hidden");
+  if (document.getElementById("accountModal")?.classList.contains("hidden")) {
+    document.body.classList.remove("auth-open");
+  }
+}
+function setAuthTab(mode) {
+  const login = mode !== "register";
+  document.getElementById("authTabLogin")?.classList.toggle("active", login);
+  document.getElementById("authTabRegister")?.classList.toggle("active", !login);
+  document.getElementById("authTabLogin")?.setAttribute("aria-selected", String(login));
+  document.getElementById("authTabRegister")?.setAttribute("aria-selected", String(!login));
+  document.getElementById("authLoginForm")?.classList.toggle("hidden", !login);
+  document.getElementById("authRegisterForm")?.classList.toggle("hidden", login);
+  const sub = document.getElementById("authSub");
+  if (sub) {
+    sub.textContent = login
+      ? "Log in to unlock your favorites, watch history and more."
+      : "Create a free account — it stays in this browser only.";
+  }
+  const loginErr = document.getElementById("authLoginError");
+  const regErr = document.getElementById("authRegError");
+  if (loginErr) loginErr.textContent = "";
+  if (regErr) regErr.textContent = "";
+}
+
+function authComplete(welcome) {
+  try { sessionStorage.setItem(AUTH_OPEN_FLAG, "1"); } catch {}
+  toast(welcome ? "Logged in — opening your account…" : "Logged out");
+  setTimeout(() => location.reload(), 350);
+}
+
+function onLoginSubmit(event) {
+  event.preventDefault();
+  const errorEl = document.getElementById("authLoginError");
+  const nameInput = document.getElementById("authLoginUser");
+  const passInput = document.getElementById("authLoginPass");
+  const name = nameInput ? nameInput.value.trim() : "";
+  const pass = passInput ? passInput.value : "";
+  if (errorEl) errorEl.textContent = "";
+  if (!name || !pass) {
+    if (errorEl) errorEl.textContent = "Enter your username and password.";
+    return;
+  }
+  const account = authFind(name);
+  if (!account) {
+    if (errorEl) errorEl.textContent = "No account with that username. Create one first.";
+    return;
+  }
+  authHash(pass, account.salt).then((hash) => {
+    if (hash !== account.hash) {
+      if (errorEl) errorEl.textContent = "Wrong password. Try again.";
+      return;
+    }
+    saveJSON(AUTH_SESSION_KEY, { u: account.u, at: Date.now() });
+    authComplete(true);
+  });
+}
+
+function onRegisterSubmit(event) {
+  event.preventDefault();
+  const errorEl = document.getElementById("authRegError");
+  const nameInput = document.getElementById("authRegUser");
+  const passInput = document.getElementById("authRegPass");
+  const pass2Input = document.getElementById("authRegPass2");
+  const name = nameInput ? nameInput.value.trim() : "";
+  const pass = passInput ? passInput.value : "";
+  const pass2 = pass2Input ? pass2Input.value : "";
+  if (errorEl) errorEl.textContent = "";
+  if (!/^[A-Za-z0-9_.-]{3,20}$/.test(name)) {
+    if (errorEl) errorEl.textContent = "Username must be 3–20 letters, numbers, dots, dashes or underscores.";
+    return;
+  }
+  if (authFind(name)) {
+    if (errorEl) errorEl.textContent = "That username is already taken in this browser.";
+    return;
+  }
+  if (pass.length < 6) {
+    if (errorEl) errorEl.textContent = "Password must be at least 6 characters.";
+    return;
+  }
+  if (pass !== pass2) {
+    if (errorEl) errorEl.textContent = "Passwords do not match.";
+    return;
+  }
+  const salt = authRandomSalt();
+  authHash(pass, salt).then((hash) => {
+    const list = authUsers();
+    list.push({ u: name, salt, hash, at: Date.now() });
+    authSaveUsers(list);
+    // Bring the guest's existing picks along so logging in doesn't wipe them.
+    try {
+      const guestFavs = loadJSON(LS_FAV, []);
+      if (Array.isArray(guestFavs) && guestFavs.length) saveJSON(authKeyFor(LS_FAV, name), guestFavs);
+      const guestHistory = loadJSON(AUTH_RECENT_BASE, []);
+      if (Array.isArray(guestHistory) && guestHistory.length) saveJSON(authKeyFor(AUTH_RECENT_BASE, name), guestHistory);
+    } catch {}
+    saveJSON(AUTH_SESSION_KEY, { u: name, at: Date.now() });
+    authComplete(true);
+  });
+}
+
+function accountFavIds() {
+  const list = loadJSON(favKey(), []);
+  return Array.isArray(list) ? list.filter((id) => typeof id === "string" && id) : [];
+}
+function accountHistory() {
+  const list = loadJSON(recentKey(), []);
+  return Array.isArray(list) ? list.filter((item) => item && item.name) : [];
+}
+function accountResolveFav(id) {
+  const found = CHANNELS.find((c) => c.id === id) ||
+    (typeof window.shamimFindChannel === "function" ? window.shamimFindChannel(id) : null);
+  if (found) return found;
+  const name = String(id).replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  return { id, name, group: "Unavailable", logo: "", sourceTags: null, _missing: true };
+}
+function accountChannelFromHistory(item) {
+  if (!item) return null;
+  return {
+    id: item.id || slugify(item.name),
+    name: item.name || "Unknown",
+    logo: item.logo || "",
+    group: item.group || "Others",
+    sources: Array.isArray(item.sources) ? item.sources.slice() : [],
+    sourceTags: new Set(Array.isArray(item.sourceTags) ? item.sourceTags : []),
+    liveStatus: "checking",
+    verifiedUrl: null,
+    verifiedAt: 0,
+  };
+}
+function accountItemHtml(kind, channel, sub, removeTitle) {
+  const initial = authEsc(String(channel.name || "?").slice(0, 2).toUpperCase());
+  const logo = channel.logo
+    ? '<img src="' + authEsc(channel.logo) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">'
+    : "";
+  const removeBtn = kind === "fav"
+    ? '<button class="acct-item-btn rm" data-act="remove" type="button" title="' + authEsc(removeTitle) + '"><i class="fa-solid fa-heart-crack"></i></button>'
+    : '<button class="acct-item-btn rm" data-act="remove" type="button" title="' + authEsc(removeTitle) + '"><i class="fa-solid fa-xmark"></i></button>';
+  return (
+    '<div class="acct-item" data-kind="' + kind + '" data-id="' + authEsc(channel.id) + '">' +
+      '<div class="acct-item-logo"><span>' + initial + '</span>' + logo + '</div>' +
+      '<div class="acct-item-main">' +
+        '<div class="acct-item-name">' + authEsc(channel.name) + '</div>' +
+        '<div class="acct-item-sub">' + authEsc(sub) + '</div>' +
+      '</div>' +
+      '<button class="acct-item-btn play" data-act="play" type="button" title="Play"><i class="fa-solid fa-play"></i></button>' +
+      removeBtn +
+    '</div>'
+  );
+}
+
+function renderAccountLists() {
+  const favIds = accountFavIds();
+  const history = accountHistory();
+  const setText = (sel, value) => { const el = document.querySelector(sel); if (el) el.textContent = value; };
+  setText("#acctFavCount", String(favIds.length));
+  setText("#acctHistCount", String(history.length));
+  setText("#acctFavBadge", favIds.length ? String(favIds.length) : "");
+  setText("#acctHistBadge", history.length ? String(history.length) : "");
+  setText("#acctLast", history.length ? authTimeAgo(history[0].at) : "—");
+
+  const favBox = document.getElementById("acctFavList");
+  if (favBox) {
+    if (!favIds.length) {
+      favBox.innerHTML = '<div class="acct-empty"><i class="fa-regular fa-heart"></i> No favorites yet. Tap the heart on any channel to save it here.</div>';
+    } else {
+      favBox.innerHTML = favIds.map((id) => {
+        const ch = accountResolveFav(id);
+        const source = ch.sourceTags && ch.sourceTags.size ? Array.from(ch.sourceTags)[0] : "Live TV";
+        return accountItemHtml("fav", ch, (ch.group || "Others") + " · " + source, "Remove from favorites");
+      }).join("");
+    }
+  }
+  const histBox = document.getElementById("acctHistList");
+  if (histBox) {
+    if (!history.length) {
+      histBox.innerHTML = '<div class="acct-empty"><i class="fa-regular fa-clock"></i> No watch history yet. Channels you play will appear here.</div>';
+    } else {
+      histBox.innerHTML = history.map((item) =>
+        accountItemHtml("hist", {
+          id: item.id,
+          name: item.name,
+          logo: item.logo,
+          group: item.group,
+        }, (item.group || "Others") + " · " + authTimeAgo(item.at), "Remove from history")
+      ).join("");
+    }
+  }
+}
+
+function ensureAccountChannels() {
+  let tries = 0;
+  function wait() {
+    if (!currentUser()) return;
+    const modal = document.getElementById("accountModal");
+    if (!modal || modal.classList.contains("hidden")) return;
+    if (!CHANNELS.length && tries < 30) {
+      tries++;
+      setTimeout(wait, 400);
+      return;
+    }
+    renderAccountLists();
+  }
+  wait();
+}
+
+function openAccountPanel() {
+  if (!currentUser()) { openAuthModal("login"); return; }
+  const account = authFind(currentUser()) || {};
+  const name = account.u || currentUser() || "Account";
+  const nameEl = document.getElementById("acctName");
+  const avatarEl = document.getElementById("acctAvatar");
+  const sinceEl = document.getElementById("acctSince");
+  if (nameEl) nameEl.textContent = name;
+  if (avatarEl) avatarEl.textContent = name.slice(0, 1).toUpperCase();
+  if (sinceEl) {
+    sinceEl.textContent = account.at
+      ? "Member since " + new Date(account.at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })
+      : "Member since —";
+  }
+  renderAccountLists();
+  const modal = document.getElementById("accountModal");
+  if (modal) modal.classList.remove("hidden");
+  document.body.classList.add("auth-open");
+  ensureAccountChannels();
+}
+function closeAccountPanel() {
+  const modal = document.getElementById("accountModal");
+  if (modal) modal.classList.add("hidden");
+  if (document.getElementById("authModal")?.classList.contains("hidden")) {
+    document.body.classList.remove("auth-open");
+  }
+}
+
+function playAccountChannel(kind, id) {
+  let channel = CHANNELS.find((c) => c.id === id) ||
+    (typeof window.shamimFindChannel === "function" ? window.shamimFindChannel(id) : null);
+  if (!channel && kind === "hist") {
+    const item = accountHistory().find((entry) => entry.id === id);
+    channel = accountChannelFromHistory(item);
+  }
+  if (!channel || !channel.sources || !channel.sources.length) {
+    toast("This channel isn't available right now.");
+    return;
+  }
+  closeAccountPanel();
+  if (typeof window.openPlayer === "function") window.openPlayer(channel);
+}
+
+function removeAccountItem(kind, id) {
+  if (kind === "fav") {
+    toggleFav(id);
+    updateChipCounts();
+    const cardBtn = document.querySelector('.chan-card[data-id="' + String(id).replace(/["\\]/g, "") + '"] .chan-fav');
+    if (cardBtn) cardBtn.classList.remove("on");
+    if (currentChip === "favs") applyFilters();
+  } else {
+    saveJSON(recentKey(), accountHistory().filter((item) => item.id !== id));
+  }
+  renderAccountLists();
+  document.dispatchEvent(new CustomEvent("shamim:account-data-changed"));
+}
+
+function exportAccountData() {
+  const user = currentUser();
+  const payload = {
+    app: "Shamim IPTV",
+    type: "account-data",
+    username: user,
+    exportedAt: new Date().toISOString(),
+    favorites: accountFavIds(),
+    history: accountHistory(),
+  };
+  try {
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "shamim-iptv-" + (user || "guest") + "-backup.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    toast("Backup downloaded");
+  } catch {
+    toast("Could not export your data");
+  }
+}
+
+function importAccountData(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(String(reader.result || "{}"));
+      const favs = Array.isArray(data.favorites) ? data.favorites.filter((id) => typeof id === "string" && id) : [];
+      const history = Array.isArray(data.history) ? data.history.filter((item) => item && item.name) : [];
+      if (!favs.length && !history.length) throw new Error("empty");
+      if (favs.length) saveJSON(favKey(), Array.from(new Set(accountFavIds().concat(favs))));
+      if (history.length) {
+        const merged = new Map();
+        accountHistory().forEach((item) => merged.set(item.id, item));
+        history.forEach((item) => merged.set(item.id, item));
+        const list = Array.from(merged.values()).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 40);
+        saveJSON(recentKey(), list);
+      }
+      renderAccountLists();
+      updateChipCounts();
+      if (currentChip === "favs") applyFilters();
+      document.dispatchEvent(new CustomEvent("shamim:account-data-changed"));
+      toast("Backup imported");
+    } catch {
+      toast("That file isn't a valid Shamim IPTV backup");
+    }
+  };
+  reader.onerror = () => toast("Could not read that file");
+  reader.readAsText(file);
+}
+
+function setupAccount() {
+  if (_accountWired) return;
+  _accountWired = true;
+  updateAccountButton();
+
+  const accountBtn = document.getElementById("accountBtn");
+  if (accountBtn) {
+    accountBtn.addEventListener("click", () => {
+      if (currentUser()) openAccountPanel();
+      else openAuthModal("login");
+    });
+  }
+
+  document.getElementById("authTabLogin")?.addEventListener("click", () => setAuthTab("login"));
+  document.getElementById("authTabRegister")?.addEventListener("click", () => setAuthTab("register"));
+  document.getElementById("authClose")?.addEventListener("click", closeAuthModal);
+  document.getElementById("acctClose")?.addEventListener("click", closeAccountPanel);
+  document.getElementById("authModal")?.addEventListener("click", (e) => {
+    if (e.target.id === "authModal") closeAuthModal();
+  });
+  document.getElementById("accountModal")?.addEventListener("click", (e) => {
+    if (e.target.id === "accountModal") closeAccountPanel();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (!document.getElementById("authModal")?.classList.contains("hidden")) closeAuthModal();
+    if (!document.getElementById("accountModal")?.classList.contains("hidden")) closeAccountPanel();
+  });
+
+  document.getElementById("authLoginForm")?.addEventListener("submit", onLoginSubmit);
+  document.getElementById("authRegisterForm")?.addEventListener("submit", onRegisterSubmit);
+
+  document.getElementById("acctResume")?.addEventListener("click", () => {
+    const history = accountHistory();
+    if (!history.length) { toast("No watch history yet."); return; }
+    playAccountChannel("hist", history[0].id);
+  });
+  document.getElementById("acctLogout")?.addEventListener("click", () => {
+    if (!confirm("Log out of this account?")) return;
+    try { localStorage.removeItem(AUTH_SESSION_KEY); } catch {}
+    try { sessionStorage.setItem(AUTH_OPEN_FLAG, "0"); } catch {}
+    toast("Logged out");
+    setTimeout(() => location.reload(), 350);
+  });
+  document.getElementById("acctExport")?.addEventListener("click", exportAccountData);
+  document.getElementById("acctImport")?.addEventListener("click", () => {
+    document.getElementById("acctImportFile")?.click();
+  });
+  document.getElementById("acctImportFile")?.addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) importAccountData(file);
+    e.target.value = "";
+  });
+  document.getElementById("acctClearHist")?.addEventListener("click", () => {
+    if (!accountHistory().length) { toast("Your watch history is already empty."); return; }
+    if (!confirm("Clear your entire watch history?")) return;
+    saveJSON(recentKey(), []);
+    renderAccountLists();
+    document.dispatchEvent(new CustomEvent("shamim:account-data-changed"));
+    toast("Watch history cleared");
+  });
+
+  const favList = document.getElementById("acctFavList");
+  const histList = document.getElementById("acctHistList");
+  const wireList = (el) => {
+    if (!el || el._acctWired) return;
+    el._acctWired = true;
+    el.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-act]");
+      const item = e.target.closest(".acct-item");
+      if (!btn || !item) return;
+      if (btn.dataset.act === "play") playAccountChannel(item.dataset.kind, item.dataset.id);
+      else if (btn.dataset.act === "remove") removeAccountItem(item.dataset.kind, item.dataset.id);
+    });
+  };
+  wireList(favList);
+  wireList(histList);
+
+  // Reopen "My Account" right after a login reload.
+  let openFlag = "0";
+  try {
+    openFlag = sessionStorage.getItem(AUTH_OPEN_FLAG) || "0";
+    sessionStorage.removeItem(AUTH_OPEN_FLAG);
+  } catch {}
+  if (openFlag === "1" && currentUser()) {
+    setTimeout(openAccountPanel, 700);
+  }
+}
+
 // ---------- M3U Parsing ----------
 // Handles two real-world patterns from live-updating playlists:
 //  1) one #EXTINF followed by several stacked URL lines (fallback servers)
@@ -331,7 +862,7 @@ function saveJSON(key, val) {
 // Both are merged into a single channel with a combined, de-duplicated
 // sources[] list so the player's server-fallback UI works either way.
 // Also extracts custom tvg-new / tvg-off attributes (added by
-// jsonPlaylistToM3U) so "NEW" / "বন্ধ" badges can be shown on the card.
+// jsonPlaylistToM3U) so "NEW" / "OFF" badges can be shown on the card.
 function parseSingleSourceRaw(text) {
   // Some playlists are generated with a bug that writes the literal two
   // characters "\" + "n" instead of a real newline byte — every #EXTINF and
@@ -376,7 +907,7 @@ function parseSingleSourceRaw(text) {
       pending = {
         name: name || "Unknown",
         logo: logoMatch ? logoMatch[1] : "",
-        group: (groupMatch && groupMatch[1] ? groupMatch[1] : "অন্যান্য").normalize("NFKC"),
+        group: (groupMatch && groupMatch[1] ? groupMatch[1] : "Others").normalize("NFKC"),
         isNew: !!newMatch,
         isOff: !!offMatch,
         sources: [],
@@ -397,7 +928,7 @@ function parseSingleSourceRaw(text) {
       }
       continue;
     } else if (/^https?:\/\//i.test(line)) {
-      if (!pending) pending = { name: "Unknown", logo: "", group: "অন্যান্য", isNew: false, isOff: false, sources: [] };
+      if (!pending) pending = { name: "Unknown", logo: "", group: "Others", isNew: false, isOff: false, sources: [] };
       if (dashMeta) rememberDashMeta(line, dashMeta);
       pending.sources.push(line);
     }
@@ -409,7 +940,7 @@ function parseSingleSourceRaw(text) {
 // Parses + merges every playlist source into one channel list. Channels with
 // the same name+group (even across different sources) are combined into a
 // single card with a unified sources[] list, a set of contributing
-// sourceTags (for the "সার্ভার" filter), a NEW badge if any source flags it,
+// sourceTags (for the "Servers" filter), a NEW badge if any source flags it,
 // and an "off" badge only if every contributing source flags it off.
 // Merges by channel NAME only (not name+group) — group labels are
 // inconsistent across sources (e.g. "Banglavision" is tagged "Bangla" on
@@ -577,7 +1108,7 @@ async function fetchOnePlaylist(sourceDef) {
 // that already have a resolvable stream URL) into plain M3U text so it flows
 // through the same parser/merger as the other sources. Channels that are
 // disabled or freshly marked "new" carry that through as tvg-off / tvg-new
-// attributes so the UI can show "বন্ধ" / "NEW" badges.
+// attributes so the UI can show "OFF" / "NEW" badges.
 function jsonPlaylistToM3U(data) {
   // FanCode-BD publishes a "matches" payload instead of the HridoyTV shape:
   // { matches: [{ title, match_name, src, event_category, stream_url, is_drm }] }
@@ -640,7 +1171,7 @@ async function fetchPlaylist() {
   let timer = null;
   const deadline = new Promise((resolve) => { timer = setTimeout(resolve, 9000); });
   await Promise.race([all, deadline]).finally(() => clearTimeout(timer));
-  if (!ok.length) throw new Error("প্লেলিস্ট লোড করা যায়নি");
+  if (!ok.length) throw new Error("Could not load the playlist");
   return ok.slice();
 }
 
@@ -1668,7 +2199,7 @@ function chipCounts() {
   const visibleIds = new Set(visible.map((c) => c.id));
   const counts = {
     all: visible.length,
-    favs: loadJSON(LS_FAV, []).filter((id) => visibleIds.has(id)).length,
+    favs: loadJSON(favKey(), []).filter((id) => visibleIds.has(id)).length,
     pinned: visible.filter((c) => c.isPinned).length,
     other: 0,
   };
@@ -1790,24 +2321,24 @@ function channelCard(chan) {
   card.className = "chan-card" + (chan.liveStatus === "off" ? " is-off" : "");
   card.dataset.id = chan.id;
 
-  const favs = loadJSON(LS_FAV, []);
+  const favs = loadJSON(favKey(), []);
   const isFav = favs.includes(chan.id);
 
   const badgeHtml = chan.liveStatus === "off"
-    ? `<span class="chan-badge chan-badge-off">বন্ধ</span>`
+    ? `<span class="chan-badge chan-badge-off">OFF</span>`
     : chan.isNew
     ? `<span class="chan-badge chan-badge-new">NEW</span>`
     : "";
 
   card.innerHTML = `
     ${chan.isPinned ? `<span class="chan-pin-mark" title="Admin Pinned">📌</span>` : ""}
-    <button class="chan-fav ${isFav ? "on" : ""}" aria-label="প্রিয়" data-id="${chan.id}">
+    <button class="chan-fav ${isFav ? "on" : ""}" aria-label="Favorite" data-id="${chan.id}">
       <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.5-4.6-10.2-9.2C.3 8.7 1.8 5 5.4 4.3c2-.4 3.9.5 5 2.2l1.6 2.4 1.6-2.4c1.1-1.7 3-2.6 5-2.2 3.6.7 5.1 4.4 3.6 7.5C19.5 16.4 12 21 12 21z"/></svg>
     </button>
-    <button class="chan-split-add" aria-label="দ্বিতীয় স্লটে খুলুন" data-id="${chan.id}" title="দ্বিতীয় চ্যানেল হিসেবে চালু করুন">
+    <button class="chan-split-add" aria-label="Open in second slot" data-id="${chan.id}" title="Play as the second channel">
       <i class="fa-solid fa-plus"></i>
     </button>
-    <span class="chan-status ${statusClass(chan.liveStatus)}" title="স্ট্রিম স্ট্যাটাস">${statusText(chan.liveStatus)}</span>
+    <span class="chan-status ${statusClass(chan.liveStatus)}" title="Stream status">${statusText(chan.liveStatus)}</span>
     <div class="chan-icon-box">
       ${badgeHtml}
       ${
@@ -1857,7 +2388,7 @@ function renderServerFilterMenu() {
   if (!wrap) return;
   const counts = sourceCounts();
 
-  const items = [{ key: "all", label: "🌐 সব সোর্স" }, ...allSourceNames().map((s) => ({ key: s, label: `🖥️ ${s}` }))];
+  const items = [{ key: "all", label: "🌐 All sources" }, ...allSourceNames().map((s) => ({ key: s, label: `🖥️ ${s}` }))];
   wrap.innerHTML = items
     .map(
       (it) =>
@@ -1922,7 +2453,7 @@ function renderGrid(list, grouped) {
     const items = byCategory.get(key);
     if (!items || !items.length) return;
     const def = CATEGORY_DEFS.find((d) => d.key === key);
-    const label = def ? def.label : "অন্যান্য";
+    const label = def ? def.label : "Others";
 
     const section = document.createElement("div");
     section.className = "cat-section";
@@ -1945,7 +2476,7 @@ function applyFilters() {
   let list;
   if (currentChip === "all") list = pool;
   else if (currentChip === "favs") {
-    const favs = loadJSON(LS_FAV, []);
+    const favs = loadJSON(favKey(), []);
     list = favs.map((id) => pool.find((c) => c.id === id)).filter(Boolean);
   } else if (currentChip === "pinned") {
     list = pool.filter((c) => c.isPinned);
@@ -1967,21 +2498,21 @@ function applyFilters() {
   // instead of leaving the visitor staring at a dead page.
   let showReveal = false;
   if (currentChip === "favs") {
-    emptyText.textContent = "এখনো কোনো প্রিয় চ্যানেল নেই — হার্ট আইকনে ক্লিক করে যোগ করো";
-    if (emptyHint) emptyHint.textContent = "চালু চ্যানেলের হার্টে ক্লিক করুন";
+    emptyText.textContent = "No favorite channels yet — tap the heart icon to add one";
+    if (emptyHint) emptyHint.textContent = "Tap the heart on any channel";
   } else if (currentChip === "pinned") {
-    emptyText.textContent = "এখনো কোনো পিন করা চ্যানেল নেই";
+    emptyText.textContent = "No pinned channels yet";
     if (emptyHint) emptyHint.textContent = "";
   } else if (stillScanning && !SHOW_OFF_CHANNELS) {
-    emptyText.textContent = "চ্যানেল স্ট্যাটাস চেক করা হচ্ছে…";
-    if (emptyHint) emptyHint.textContent = "চালু চ্যানেলগুলো একটু পরেই দেখা যাবে";
+    emptyText.textContent = "Checking channel status…";
+    if (emptyHint) emptyHint.textContent = "Working channels will appear in a moment";
   } else if (!q && !SHOW_OFF_CHANNELS && CHANNELS.length) {
-    emptyText.textContent = "এই মুহূর্তে কোনো চ্যানেল চালু নেই";
-    if (emptyHint) emptyHint.textContent = "সব চ্যানেলই এখন বন্ধ দেখাচ্ছে";
+    emptyText.textContent = "No channels are ON right now";
+    if (emptyHint) emptyHint.textContent = "Every channel is showing as OFF";
     showReveal = true;
   } else {
-    emptyText.textContent = "কোনো চ্যানেল পাওয়া যায়নি";
-    if (emptyHint) emptyHint.textContent = "অন্য নামে খুঁজে দেখুন";
+    emptyText.textContent = "No channels found";
+    if (emptyHint) emptyHint.textContent = "Try another name";
   }
   if (revealBtn) revealBtn.classList.toggle("hidden", !showReveal);
 
@@ -1989,10 +2520,11 @@ function applyFilters() {
 }
 
 function toggleFav(id) {
-  let favs = loadJSON(LS_FAV, []);
+  let favs = loadJSON(favKey(), []);
   if (favs.includes(id)) favs = favs.filter((f) => f !== id);
   else favs.push(id);
-  saveJSON(LS_FAV, favs);
+  saveJSON(favKey(), favs);
+  try { document.dispatchEvent(new CustomEvent("shamim:favorites-changed")); } catch {}
 }
 
 // ---------- Re-listing as statuses arrive ----------
@@ -2037,9 +2569,9 @@ function setupOffChannelToggle() {
     if (!btn) return;
     btn.classList.toggle("on", SHOW_OFF_CHANNELS);
     btn.setAttribute("aria-pressed", SHOW_OFF_CHANNELS ? "true" : "false");
-    btn.title = SHOW_OFF_CHANNELS ? "অফ চ্যানেল লুকাও" : "অফ চ্যানেলও দেখাও";
+    btn.title = SHOW_OFF_CHANNELS ? "Hide OFF channels" : "Show OFF channels too";
     const label = btn.querySelector(".off-toggle-label");
-    if (label) label.textContent = SHOW_OFF_CHANNELS ? "সব চ্যানেল" : "শুধু চালু";
+    if (label) label.textContent = SHOW_OFF_CHANNELS ? "All channels" : "ON only";
   };
 
   const setShowOff = (val) => {
@@ -2047,7 +2579,7 @@ function setupOffChannelToggle() {
     saveJSON(LS_SHOW_OFF, SHOW_OFF_CHANNELS);
     sync();
     relistNow();
-    toast(SHOW_OFF_CHANNELS ? "অফ চ্যানেলগুলোও দেখানো হচ্ছে" : "শুধু চালু চ্যানেল দেখানো হচ্ছে");
+    toast(SHOW_OFF_CHANNELS ? "Showing OFF channels too" : "Showing ON channels only");
   };
 
   btn?.addEventListener("click", () => setShowOff(!SHOW_OFF_CHANNELS));
@@ -2234,7 +2766,7 @@ function setupSearch() {
   });
 }
 
-// ---------- Help drawer ("চ্যানেল প্লে হচ্ছে না?") ----------
+// ---------- Help drawer ("Channel not playing?") ----------
 function setupHelpDrawer() {
   const fab = $("#helpFab");
   const overlay = $("#helpOverlay");
@@ -2341,7 +2873,7 @@ function spRevealControls() {
 }
 
 function openSplitChannel(chan) {
-  if (!chan || !chan.sources || !chan.sources.length) { toast("এই চ্যানেলের কোনো সোর্স নেই"); return; }
+  if (!chan || !chan.sources || !chan.sources.length) { toast("This channel has no source"); return; }
 
   splitChannel = chan;
   splitServerIndex = 0;
@@ -2396,8 +2928,8 @@ function splitLoadServer(index) {
   if (!chan || !chan.sources[index]) {
     $("#splitLoader")?.classList.remove("active");
     const statusEl = $("#sp-channel-status");
-    if (statusEl) statusEl.textContent = "কোনো সার্ভার পাওয়া যাচ্ছে না";
-    toast(`${chan ? chan.name : "চ্যানেল"} — কোনো সার্ভার থেকেই চালু করা যাচ্ছে না`);
+    if (statusEl) statusEl.textContent = "No server is available";
+    toast(`${chan ? chan.name : "Channel"} — none of its servers can play it`);
     return;
   }
 
@@ -2635,7 +3167,7 @@ function spSetQuality(val) {
     spShowToast("Quality: " + (v < 0 ? "Auto" : (sel && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : "Level " + (v + 1))));
     return;
   }
-  if (!splitHlsInstance) { spShowToast("এই স্ট্রিমে কোয়ালিটি নেই"); return; }
+  if (!splitHlsInstance) { spShowToast("This stream has no quality options"); return; }
   splitHlsInstance.currentLevel = parseInt(val, 10);
   const sel = $("#sp-quality-select");
   const label = sel && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : "Auto";
@@ -2667,7 +3199,7 @@ function spTogglePip() {
   if (!v) return;
   if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
   else if (document.pictureInPictureEnabled) v.requestPictureInPicture().catch(() => {});
-  else spShowToast("এই ব্রাউজারে PiP সাপোর্ট নেই");
+  else spShowToast("This browser doesn't support PiP");
 }
 
 function spTakeScreenshot() {
@@ -2826,7 +3358,7 @@ async function startChannelPlayback(ch) {
     cvShowPoster();
     markChannelDead(ch);
     cvShowVideoError();
-    cvShowToast("⚠ এই চ্যানেলটি এই মুহূর্তে চলছে না");
+    cvShowToast("⚠ This channel isn't playing right now");
     return;
   }
 
@@ -3158,13 +3690,13 @@ function cvHandleStall(failedUrl) {
 
   if (currentServerList.length > 1 && currentServerIndex < currentServerList.length - 1) {
     currentServerIndex++;
-    cvShowToast(`⏱ সাড়া মিলছে না, Server ${currentServerIndex + 1} চেষ্টা করা হচ্ছে…`);
+    cvShowToast(`⏱ No response, trying Server ${currentServerIndex + 1}…`);
     renderServerMenu();
     cvLoadStreamSource(currentServerList[currentServerIndex].url);
   } else {
     cvShowLoader(false);
     cvShowPoster();
-    cvShowToast("⚠ প্লে করা যাচ্ছে না");
+    cvShowToast("⚠ Can't play this channel");
     // Every mirror failed to actually play: the badge was wrong, so fix it
     // and stop offering this channel as if it worked.
     markChannelDead(currentChannel);
@@ -3179,10 +3711,10 @@ function cvShowVideoError() {
   box.id = "videoError";
   box.className = "cv-video-error";
   box.innerHTML = `
-    <p>এই সার্ভার থেকে চ্যানেলটি চালু করা যাচ্ছে না।</p>
+    <p>This channel can't be played from this server.</p>
     <div class="cv-video-error-actions">
-      <button class="btn-solid" id="videoErrorRetry">আবার চেষ্টা করো</button>
-      <button class="btn-outline" id="videoErrorServers">অন্য সার্ভার</button>
+      <button class="btn-solid" id="videoErrorRetry">Try again</button>
+      <button class="btn-outline" id="videoErrorServers">Another server</button>
     </div>
   `;
   frame.appendChild(box);
@@ -3209,11 +3741,11 @@ function cvHandleNoVideo(failedUrl) {
 
   if (currentServerList.length > 1 && currentServerIndex < currentServerList.length - 1) {
     currentServerIndex++;
-    cvShowToast(`🎞 ভিডিও আসছে না, Server ${currentServerIndex + 1} চেষ্টা করা হচ্ছে…`);
+    cvShowToast(`🎞 No video yet, trying Server ${currentServerIndex + 1}…`);
     renderServerMenu();
     cvLoadStreamSource(currentServerList[currentServerIndex].url);
   } else {
-    cvShowToast("⚠ এই স্ট্রিমের ভিডিও ফরম্যাট (HEVC) এই ব্রাউজারে সাপোর্টেড না — শুধু অডিও চলবে");
+    cvShowToast("⚠ This stream uses HEVC, which this browser doesn't support — audio only");
   }
 }
 
@@ -3313,7 +3845,7 @@ function cvTogglePip() {
     v.requestPictureInPicture().catch(() => {});
     cvShowToast("⧉ Picture in Picture");
   } else {
-    cvShowToast("এই ব্রাউজারে PiP সাপোর্ট নেই");
+    cvShowToast("This browser doesn't support PiP");
   }
 }
 
@@ -3711,7 +4243,7 @@ const VISITOR_SESSION_FLAG = "shamim_visit_counted_session";
 async function initVisitorCounter() {
   const textEl = $("#visitorCountText");
   if (!textEl) return;
-  if (!VISITOR_COUNTER_API) { textEl.textContent = "সেটআপ বাকি"; return; }
+  if (!VISITOR_COUNTER_API) { textEl.textContent = "Setup pending"; return; }
 
   try {
     const alreadyCountedThisSession = sessionStorage.getItem(VISITOR_SESSION_FLAG);
@@ -3832,7 +4364,7 @@ async function adminOpenPlaylist(def) {
   if (countEl) countEl.textContent = "";
   const searchEl = $("#adminSearch");
   if (searchEl) searchEl.value = "";
-  listEl.innerHTML = '<div class="admin-empty"><span class="scan-spinner"></span> লোড হচ্ছে…</div>';
+  listEl.innerHTML = '<div class="admin-empty"><span class="scan-spinner"></span> Loading…</div>';
   adminChannels = [];
   adminCurrent = null;
 
@@ -3840,8 +4372,8 @@ async function adminOpenPlaylist(def) {
     const text = await toolsFetchText(def.url);
     adminChannels = adminParse(text);
     if (!adminChannels.length) {
-      listEl.innerHTML = '<div class="admin-empty">এই প্লেলিস্টে কোনো চ্যানেল পাওয়া যায়নি</div>';
-      toast("প্লেলিস্টে কোনো চ্যানেল নেই");
+      listEl.innerHTML = '<div class="admin-empty">No channels found in this playlist</div>';
+      toast("The playlist has no channels");
       return;
     }
     if (countEl) countEl.textContent = adminChannels.length;
@@ -3850,8 +4382,8 @@ async function adminOpenPlaylist(def) {
     requestAnimationFrame(() => { if (adminFloat) adminFloat.refresh(); });
     adminPlayChannel(adminChannels[0]);
   } catch (e) {
-    listEl.innerHTML = '<div class="admin-empty">প্লেলিস্ট লোড করা যায়নি</div>';
-    toast("প্লেলিস্ট লোড করা যায়নি");
+    listEl.innerHTML = '<div class="admin-empty">Could not load the playlist</div>';
+    toast("Could not load the playlist");
   }
 }
 
@@ -3863,7 +4395,7 @@ function adminRenderChannels(query) {
     ? adminChannels.filter((c) => c.name.toLowerCase().includes(q) || (c.group || "").toLowerCase().includes(q))
     : adminChannels;
   if (!list.length) {
-    body.innerHTML = '<div class="admin-empty">কোনো চ্যানেল পাওয়া যায়নি</div>';
+    body.innerHTML = '<div class="admin-empty">No channels found</div>';
     return;
   }
   body.innerHTML = list.map((c) => `
@@ -3882,7 +4414,7 @@ function adminRenderChannels(query) {
 }
 
 function adminPlayChannel(ch) {
-  if (!ch || !ch.sources || !ch.sources.length) { toast("এই চ্যানেলের কোনো সোর্স নেই"); return; }
+  if (!ch || !ch.sources || !ch.sources.length) { toast("This channel has no source"); return; }
   const video = $("#adminVideoNode");
   if (!video) return;
 
@@ -4054,7 +4586,7 @@ function setupAutoFloat(pane, opts = {}) {
     backBtn = document.createElement("button");
     backBtn.type = "button";
     backBtn.className = "float-back-btn";
-    backBtn.title = "আসল জায়গায় ফিরে যান";
+    backBtn.title = "Back to the original spot";
     backBtn.innerHTML = '<i class="fa-solid fa-compress"></i>';
     backBtn.addEventListener("click", () => {
       window.scrollTo({ top: Math.max(0, lastDocTop - 140), behavior: "smooth" });
@@ -4141,7 +4673,7 @@ async function cmpGetText(which) {
   const pasted = (textEl && textEl.value || "").trim();
   if (pasted) return pasted;
   const url = (urlEl && urlEl.value || "").trim();
-  if (!isHttpUrl(url)) throw new Error("প্লেলিস্ট " + which + ": URL দিন বা টেক্সট পেস্ট করুন");
+  if (!isHttpUrl(url)) throw new Error("Playlist " + which + ": enter a URL or paste text");
   return await toolsFetchText(url);
 }
 
@@ -4153,12 +4685,12 @@ function setCmpStatus(msg, kind) {
 }
 
 async function cmpRun() {
-  setCmpStatus("তুলনা করা হচ্ছে…");
+  setCmpStatus("Comparing…");
   try {
     const [aText, bText] = await Promise.all([cmpGetText("A"), cmpGetText("B")]);
     const a = cmpParse(aText);
     const b = cmpParse(bText);
-    if (!a.length || !b.length) throw new Error("দুই প্লেলিস্টেই অন্তত একটি চ্যানেল থাকতে হবে");
+    if (!a.length || !b.length) throw new Error("Both playlists need at least one channel");
 
     const aMap = new Map(a.map((x) => [cmpNormalize(x.name), x]));
     const bMap = new Map(b.map((x) => [cmpNormalize(x.name), x]));
@@ -4185,10 +4717,10 @@ async function cmpRun() {
     }
     const results = $("#cmpResults");
     if (results) results.classList.remove("hidden");
-    setCmpStatus("✓ তুলনা সম্পন্ন", "ok");
+    setCmpStatus("✓ Comparison complete", "ok");
     cmpRender();
   } catch (e) {
-    setCmpStatus("✗ " + (e && e.message ? e.message : "তুলনা ব্যর্থ"), "err");
+    setCmpStatus("✗ " + (e && e.message ? e.message : "comparison failed"), "err");
   }
 }
 
@@ -4197,7 +4729,7 @@ function cmpRender() {
   if (!list) return;
   const items = cmpData[cmpSet] || [];
   if (!items.length) {
-    list.innerHTML = '<div class="chk-empty">এই তালিকায় কিছু নেই</div>';
+    list.innerHTML = '<div class="chk-empty">Nothing in this list yet</div>';
     return;
   }
   list.innerHTML = items.map((it) => `
@@ -4216,18 +4748,18 @@ function setCmpFilter(key) {
 
 async function cmpCopy() {
   const items = cmpData[cmpSet] || [];
-  if (!items.length) { toast("কপি করার মতো কিছু নেই"); return; }
+  if (!items.length) { toast("Nothing to copy"); return; }
   try {
     await navigator.clipboard.writeText(items.map((i) => i.name).join("\n"));
-    toast(items.length + " চ্যানেল কপি হয়েছে");
+    toast(items.length + " channels copied");
   } catch {
-    toast("কপি করা যায়নি");
+    toast("Copy failed");
   }
 }
 
 function cmpExport() {
   const items = cmpData[cmpSet] || [];
-  if (!items.length) { toast("এক্সপোর্ট করার মতো কিছু নেই"); return; }
+  if (!items.length) { toast("Nothing to export"); return; }
   const lines = ["#EXTM3U"];
   items.forEach((it) => {
     const urls = it.urls.length ? it.urls : [""];
@@ -4242,7 +4774,7 @@ function cmpExport() {
   a.download = "channels-" + cmpSet + ".m3u";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  toast("M3U ডাউনলোড হচ্ছে");
+  toast("Downloading M3U");
 }
 
 function cmpClear() {
@@ -4302,7 +4834,7 @@ const PG_STORE_KEY = "obiram_pg_projects_v1";
 const PG_STARTER = {
   html: `<div class="card">
   <h1>Shamim IPTV</h1>
-  <p>HTML, CSS আর JS এখানে লিখুন — ডান পাশে সাথে সাথে দেখা যাবে।</p>
+  <p>Write HTML, CSS and JS here — the preview updates live on the right.</p>
   <button id="go">Click me</button>
 </div>`,
   css: `body{
@@ -4480,7 +5012,7 @@ async function pgCaptureAny(scale) {
 }
 
 async function pgSavePng() {
-  pgStatus("ইমেজ তৈরি হচ্ছে…");
+  pgStatus("Creating image…");
   try {
     const canvas = await pgCaptureAny(2);
     const base = ((pgEl("pgName") || {}).value || "design").trim().replace(/[^\w\-]+/g, "-") || "design";
@@ -4488,9 +5020,9 @@ async function pgSavePng() {
     a.download = base + ".png";
     a.href = canvas.toDataURL("image/png");
     a.click();
-    pgStatus("✓ PNG ডাউনলোড হচ্ছে", "ok");
+    pgStatus("✓ Downloading PNG", "ok");
   } catch (e) {
-    pgStatus("✗ ইমেজ তৈরি করা যায়নি", "err");
+    pgStatus("✗ Could not create the image", "err");
   }
 }
 
@@ -4504,9 +5036,9 @@ function pgDownloadHtml() {
     a.download = base + ".html";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    pgStatus("✓ HTML ডাউনলোড হচ্ছে", "ok");
+    pgStatus("✓ Downloading HTML", "ok");
   } catch (e) {
-    pgStatus("✗ ডাউনলোড ব্যর্থ", "err");
+    pgStatus("✗ Download failed", "err");
   }
 }
 
@@ -4524,7 +5056,7 @@ function pgSaveStore(list) {
 
 function pgSaveProject() {
   const code = pgCollect();
-  if (!code.html.trim() && !code.css.trim() && !code.js.trim()) { pgStatus("কিছু লিখুন", "err"); return; }
+  if (!code.html.trim() && !code.css.trim() && !code.js.trim()) { pgStatus("Write something first", "err"); return; }
   const name = (((pgEl("pgName") || {}).value || "").trim()) || ("Project " + new Date().toLocaleString());
   const projects = pgLoadStore();
   const now = Date.now();
@@ -4541,8 +5073,8 @@ function pgSaveProject() {
     record = Object.assign({ id: pgCurrentId, name: name, updated: now }, code);
     projects.unshift(record);
   }
-  if (!pgSaveStore(projects)) { pgStatus("✗ স্টোরেজ ভরে গেছে", "err"); return; }
-  pgStatus("✓ প্রজেক্ট সেভ হয়েছে", "ok");
+  if (!pgSaveStore(projects)) { pgStatus("✗ Storage is full", "err"); return; }
+  pgStatus("✓ Project saved", "ok");
   const count = pgEl("pgProjectCount");
   if (count) count.textContent = projects.length;
   pgRenderProjects(false);
@@ -4575,7 +5107,7 @@ function pgLoadProject(id) {
   if (pgEl("pgCss")) pgEl("pgCss").value = p.css || "";
   if (pgEl("pgJs")) pgEl("pgJs").value = p.js || "";
   pgRun();
-  pgStatus("✓ লোড হয়েছে", "ok");
+  pgStatus("✓ Loaded", "ok");
   const wrap = pgEl("pgProjects");
   if (wrap) wrap.classList.add("hidden");
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -4588,7 +5120,7 @@ function pgDeleteProject(id) {
   pgRenderProjects(false);
   const count = pgEl("pgProjectCount");
   if (count) count.textContent = projects.length;
-  pgStatus("প্রজেক্ট মুছে ফেলা হয়েছে", "ok");
+  pgStatus("Project deleted", "ok");
 }
 
 function pgNewProject() {
@@ -4596,7 +5128,7 @@ function pgNewProject() {
   if (pgEl("pgName")) pgEl("pgName").value = "";
   pgFillStarter();
   pgRun();
-  pgStatus("নতুন প্রজেক্ট", "ok");
+  pgStatus("New project", "ok");
 }
 
 function pgRenderProjects(show) {
@@ -4607,7 +5139,7 @@ function pgRenderProjects(show) {
   const count = pgEl("pgProjectCount");
   if (count) count.textContent = projects.length;
   const empty = pgEl("pgProjectsEmpty");
-  if (empty) empty.textContent = projects.length ? "" : "এখনো কোনো প্রজেক্ট সেভ করা হয়নি";
+  if (empty) empty.textContent = projects.length ? "" : "No projects saved yet";
   grid.innerHTML = "";
   projects.forEach((p) => {
     const card = document.createElement("div");
@@ -4666,7 +5198,7 @@ function openPlayground() {
     console.log("[playground] opened");
   } catch (e) {
     console.error("[playground] open failed:", e);
-    toast("Playground খোলা যায়নি");
+    toast("Could not open Playground");
   }
 }
 
@@ -4722,6 +5254,7 @@ function setupPlayground() {
 // ---------- INIT ----------
 async function init() {
   try { setupThemeToggle(); } catch (e) { console.error("Theme toggle failed to start:", e); }
+  try { setupAccount(); } catch (e) { console.error("Account setup failed to start:", e); }
   try { setupToolsPage(); } catch (e) { console.error("Tools page failed to start:", e); } // never let Tools block the main site
   try { setupToolsExtras(); } catch (e) { console.error("Tools extras failed to start:", e); }
   try { setupPlayground(); } catch (e) { console.error("Playground failed to start:", e); }
@@ -4736,7 +5269,7 @@ async function init() {
   startBSTClockEngine();
   initVisitorCounter();
 
-  setSplashProgress(20, "প্লেলিস্ট আনা হচ্ছে…");
+  setSplashProgress(20, "Loading playlist…");
 
   // Apply the cached admin config before anything is built, even when the
   // playlist cache is cold. It controls pinned channels and categories, and
@@ -4784,7 +5317,7 @@ async function init() {
       fetchPlaylist(),
       withTimeout(fetchAdminConfig(), 7000),
     ]);
-    setSplashProgress(65, "চ্যানেল সাজানো হচ্ছে…");
+    setSplashProgress(65, "Organizing channels…");
     CHANNELS = mergeAllChannels(withCustomSource(results)).filter((c) => !ADMIN_HIDDEN_SLUGS.includes(slugify(c.name)));
     if (!CHANNELS.length) throw new Error("empty");
 
@@ -4799,7 +5332,7 @@ async function init() {
     if (!paintedFromCache) setTimeout(hideSplash, 350);
   } catch (e) {
     if (!paintedFromCache) {
-      setSplashProgress(100, "লোড ব্যর্থ হয়েছে — আবার চেষ্টা করা হচ্ছে");
+      setSplashProgress(100, "Loading failed — retrying");
       setTimeout(() => location.reload(), 2500);
     }
     // Already showing a good cached copy of the site — a failed background
@@ -4818,7 +5351,7 @@ function applyTheme(theme, persist) {
   if (t === "light") document.documentElement.setAttribute("data-theme", "light");
   else document.documentElement.removeAttribute("data-theme");
   const b = document.getElementById("themeBtn");
-  if (b) { b.setAttribute("aria-pressed", String(t === "light")); b.title = t === "light" ? "ডার্ক থিমে যান" : "লাইট থিমে যান"; }
+  if (b) { b.setAttribute("aria-pressed", String(t === "light")); b.title = t === "light" ? "Switch to dark theme" : "Switch to light theme"; }
   if (persist) { try { localStorage.setItem(LS_THEME, t); } catch {} }
 }
 function setupThemeToggle() {
@@ -4988,7 +5521,7 @@ function saveSavedPlaylists(list) {
 function renderSavedPlaylists() {
   const box = $("#plStoreList"); if (!box) return;
   const list = loadSavedPlaylists();
-  if (!list.length) { box.innerHTML = `<div class="pl-store-empty">এখনো কোনো প্লেলিস্ট সেভ করা নেই</div>`; return; }
+  if (!list.length) { box.innerHTML = `<div class="pl-store-empty">No playlists saved yet</div>`; return; }
   box.innerHTML = list.map((p, i) => `
     <div class="pl-store-item" data-i="${i}">
       <div class="pl-store-info">
@@ -5003,14 +5536,14 @@ function addSavedPlaylist() {
   const nameEl = $("#plStoreName"), urlEl = $("#plStoreUrl");
   const url = (urlEl.value || "").trim();
   const name = (nameEl.value || "").trim() || nameFromUrl(url);
-  if (!isHttpUrl(url)) return toast("সঠিক প্লেলিস্ট URL দিন (http/https)");
+  if (!isHttpUrl(url)) return toast("Enter a valid playlist URL (http/https)");
   const list = loadSavedPlaylists();
   const existing = list.find((p) => p.url === url);
   if (existing) existing.name = name; else list.push({ name, url });
-  if (!saveSavedPlaylists(list)) return toast("সেভ করা যায়নি (স্টোরেজ ভর্তি?)");
+  if (!saveSavedPlaylists(list)) return toast("Could not save (storage full?)");
   nameEl.value = ""; urlEl.value = "";
   renderSavedPlaylists();
-  toast(existing ? "প্লেলিস্ট আপডেট হয়েছে" : "প্লেলিস্ট সেভ হয়েছে");
+  toast(existing ? "Playlist updated" : "Playlist saved");
 }
 
 // ---------- Checker: loading channels into the list ----------
@@ -5038,17 +5571,17 @@ function clearChecker() {
 }
 
 async function loadPlaylistFromUrl(url, label) {
-  setChkStatus("⏳ লোড হচ্ছে…");
+  setChkStatus("⏳ Loading…");
   try {
     const text = await toolsFetchText(url);
     if (looksLikeDashManifest(text) || /\.mpd(?:[?#]|$)/i.test(url)) {
       return checkerPlayUrl(url, nameFromUrl(url));
     }
     const list = parseToCheckerChannels(text, "");
-    if (!list.length) return setChkStatus("⚠ এই লিংকে কোনো চ্যানেল পাওয়া যায়নি", "err");
+    if (!list.length) return setChkStatus("⚠ No channels found at this link", "err");
     setCheckerChannels(list, `✓ ${list.length} channels loaded${label ? " — " + label : ""} — Checking status…`);
   } catch {
-    setChkStatus("✗ লিংক লোড করা যায়নি (বন্ধ বা ব্লকড)", "err");
+    setChkStatus("✗ Could not load the link (offline or blocked)", "err");
   }
 }
 
@@ -5197,34 +5730,34 @@ function checkerPlayUrl(rawUrl, label) {
 
 async function chkPlay() {
   const url = ($("#chkSingleUrl").value || "").trim();
-  if (!isHttpUrl(url)) return setChkStatus("✗ সঠিক URL দিন", "err");
+  if (!isHttpUrl(url)) return setChkStatus("✗ Enter a valid URL", "err");
   if (looksLikeDirectStream(url)) return checkerPlayUrl(url, nameFromUrl(url));
-  setChkStatus("⏳ চেক করা হচ্ছে…");
+  setChkStatus("⏳ Checking…");
   let text = "";
   try { text = await toolsFetchText(url); }
   catch {
     // can't read it (CORS etc.) — a .m3u8 link is most likely a stream, so play it here
     if (/\.(?:m3u8|mpd)(?:\?|#|$)/i.test(url)) return checkerPlayUrl(url, nameFromUrl(url));
-    return setChkStatus("✗ লিংক লোড করা যায়নি (বন্ধ বা ব্লকড)", "err");
+    return setChkStatus("✗ Could not load the link (offline or blocked)", "err");
   }
   if (looksLikeHlsManifest(text) || looksLikeDashManifest(text) || /\.mpd(?:[?#]|$)/i.test(url)) {
     return checkerPlayUrl(url, nameFromUrl(url));
   }
   const list = parseToCheckerChannels(text, "");
-  if (!list.length) return setChkStatus("⚠ এই লিংকে কোনো চ্যানেল পাওয়া যায়নি", "err");
+  if (!list.length) return setChkStatus("⚠ No channels found at this link", "err");
   setCheckerChannels(list, `✓ ${list.length} channels loaded — Checking status…`);
 }
 
 async function chkCheck() {
   const url = ($("#chkSingleUrl").value || "").trim();
-  if (!isHttpUrl(url)) return setChkStatus("✗ সঠিক URL দিন", "err");
+  if (!isHttpUrl(url)) return setChkStatus("✗ Enter a valid URL", "err");
   if (looksLikeDirectStream(url)) {
-    setChkStatus("⏳ স্ট্রিম টেস্ট হচ্ছে…");
+    setChkStatus("⏳ Testing stream…");
     return checkStreamStatus(url, (st) => setChkStatus(
       st === "working" ? "✓ Working stream" : st === "blocked" ? "⛔ Blocked (403/451)" : "✗ Dead / unreachable",
       st === "working" ? "ok" : "err"));
   }
-  setChkStatus("⏳ চেক করা হচ্ছে…");
+  setChkStatus("⏳ Checking…");
   try {
     const text = await toolsFetchText(url);
     if (looksLikeHlsManifest(text)) return setChkStatus("✓ Valid HLS stream", "ok");
@@ -5241,16 +5774,16 @@ function handleCheckerFile(file) {
   const reader = new FileReader();
   reader.onload = () => {
     const list = parseToCheckerChannels(String(reader.result || ""), "");
-    if (!list.length) return setChkStatus("⚠ ফাইলে কোনো চ্যানেল পাওয়া যায়নি", "err");
+    if (!list.length) return setChkStatus("⚠ No channels found in the file", "err");
     setCheckerChannels(list, `✓ ${list.length} channels loaded — ${file.name} — Checking status…`);
   };
-  reader.onerror = () => setChkStatus("✗ ফাইল পড়া যায়নি", "err");
+  reader.onerror = () => setChkStatus("✗ Could not read the file", "err");
   reader.readAsText(file);
 }
 
 async function chkBulkRun() {
   const raw = ($("#chkBulk").value || "").trim();
-  if (!raw) return setChkStatus("⚠ আগে কিছু পেস্ট করুন", "err");
+  if (!raw) return setChkStatus("⚠ Paste something first", "err");
 
   // 1) pasted M3U text
   if (/#EXTM3U|#EXTINF/.test(raw)) {
@@ -5264,7 +5797,7 @@ async function chkBulkRun() {
   }
   // 3) one URL per line
   const urls = [...new Set(raw.split(/\r?\n/).map((l) => l.trim()).filter(isHttpUrl))];
-  if (!urls.length) return setChkStatus("⚠ কোনো বৈধ M3U বা URL পাওয়া যায়নি", "err");
+  if (!urls.length) return setChkStatus("⚠ No valid M3U or URL found", "err");
   if (urls.length === 1 && !looksLikeDirectStream(urls[0])) return loadPlaylistFromUrl(urls[0], "");
   setCheckerChannels(urlsToCheckerChannels(urls, "Bulk"), `✓ ${urls.length} URLs loaded — Checking status…`);
 }
@@ -5385,9 +5918,9 @@ function rowHtml(c) {
     <div class="chk-info"><div class="chk-name" title="${escHtml(c.name)}">${escHtml(c.name)}</div><div class="chk-url" title="${escHtml(c.url)}">${escHtml(c.url)}</div>${c.group ? `<div class="chk-group" title="Category: ${escHtml(c.group)}">Category: ${escHtml(c.group)}</div>` : ""}</div>
     <span class="chk-badge ${c.status}">${BADGE_TEXT[c.status] || ""}</span>
     <div class="chk-actions">
-      <button class="chk-act" data-act="copy" type="button" title="URL কপি"><i class="fa-regular fa-copy"></i></button>
-      <button class="chk-act rm" data-act="remove" type="button" title="তালিকা থেকে সরান"><i class="fa-solid fa-xmark"></i></button>
-      <button class="chk-act" data-act="play" type="button" title="প্লে করুন"><i class="fa-solid fa-play"></i></button>
+      <button class="chk-act" data-act="copy" type="button" title="Copy URL"><i class="fa-regular fa-copy"></i></button>
+      <button class="chk-act rm" data-act="remove" type="button" title="Remove from list"><i class="fa-solid fa-xmark"></i></button>
+      <button class="chk-act" data-act="play" type="button" title="Play"><i class="fa-solid fa-play"></i></button>
     </div>
   </div>`;
 }
@@ -5458,9 +5991,9 @@ function syncCheckerCheckboxes() {
 
 // ---------- Checker: toolbar actions ----------
 async function copyChannels(list, label) {
-  if (!list.length) return toast(`${label}: কোনো চ্যানেল নেই`);
+  if (!list.length) return toast(`${label}: no channels`);
   const ok = await copyText(channelsToM3U(list));
-  toast(ok ? `${list.length}টা চ্যানেল কপি হয়েছে (${label})` : "কপি করা যায়নি");
+  toast(ok ? `${list.length} channels copied (${label})` : "Copy failed");
 }
 
 function playCheckerChannel(c) {
@@ -5470,7 +6003,7 @@ function playCheckerChannel(c) {
 
 function saveSelectedAsCustom() {
   const picked = checkerChannels.filter((c) => c.selected);
-  if (!picked.length) return toast("আগে সেভ করার চ্যানেলগুলো সিলেক্ট করুন");
+  if (!picked.length) return toast("Select the channels you want to save first");
   const byUrl = new Map(loadCustomChannels().map((c) => [c.url, c]));
   let added = 0;
   picked.forEach((c) => {
@@ -5478,17 +6011,17 @@ function saveSelectedAsCustom() {
     byUrl.set(c.url, { name: c.name, url: c.url, logo: c.logo, group: c.group });
   });
   try { localStorage.setItem(LS_CUSTOM_CHANNELS, JSON.stringify([...byUrl.values()])); }
-  catch { return toast("সেভ করা যায়নি (স্টোরেজ ভর্তি?)"); }
-  toast(`${added}টা নতুন Custom চ্যানেল সেভ হয়েছে — রিলোড হচ্ছে…`);
+  catch { return toast("Could not save (storage full?)"); }
+  toast(`${added} new Custom channels saved — reloading…`);
   setTimeout(() => location.reload(), 900);
 }
 
 function removeCustomChannels() {
   const n = loadCustomChannels().length;
-  if (!n) return toast("কোনো Custom চ্যানেল সেভ করা নেই");
-  if (!confirm(`সেভ করা ${n}টা Custom চ্যানেল মুছে ফেলবেন?`)) return;
+  if (!n) return toast("No Custom channels are saved");
+  if (!confirm(`Delete ${n} saved Custom channels?`)) return;
   try { localStorage.removeItem(LS_CUSTOM_CHANNELS); } catch {}
-  toast("Custom চ্যানেল মুছে ফেলা হয়েছে — রিলোড হচ্ছে…");
+  toast("Custom channels deleted — reloading…");
   setTimeout(() => location.reload(), 900);
 }
 
@@ -5515,7 +6048,7 @@ function setupToolsPage() {
       loadPlaylistFromUrl(p.url, p.name);
       const r = $("#chkResults") || $("#chkStatus"); if (r) r.scrollIntoView({ behavior: "smooth", block: "center" });
     } else if (btn.dataset.act === "del") {
-      if (!confirm(`"${p.name || p.url}" মুছে ফেলবেন?`)) return;
+      if (!confirm(`Delete "${p.name || p.url}"?`)) return;
       list.splice(Number(item.dataset.i), 1); saveSavedPlaylists(list); renderSavedPlaylists();
     }
   });
@@ -5578,7 +6111,7 @@ function setupToolsPage() {
   on("chkList", "click", (e) => {
     const btn = e.target.closest(".chk-act"); if (!btn) return;
     const row = btn.closest(".chk-row"); const c = row && checkerChannelById(row.dataset.id); if (!c) return;
-    if (btn.dataset.act === "copy") copyText(c.url).then((ok) => toast(ok ? "URL কপি হয়েছে" : "কপি করা যায়নি"));
+    if (btn.dataset.act === "copy") copyText(c.url).then((ok) => toast(ok ? "URL copied" : "Copy failed"));
     else if (btn.dataset.act === "play") playCheckerChannel(c);
     else if (btn.dataset.act === "remove") {
       checkerChannels = checkerChannels.filter((x) => x !== c);
@@ -5606,7 +6139,7 @@ function setupToolsPage() {
   on("chkSaveCustom", "click", saveSelectedAsCustom);
 
   const n = loadCustomChannels().length;
-  if (n) setChkStatus(`${n}টা Custom চ্যানেল সেভ করা আছে`);
+  if (n) setChkStatus(`${n} Custom channels saved`);
 }
 
 
