@@ -19,6 +19,15 @@ const M3U_SOURCES = [
 ];
 const SOURCE_NAMES = M3U_SOURCES.map((s) => s.source);
 
+// ---- Built-in extra channels ----
+// Streams hand-added here (because they are not in any remote playlist) are
+// appended to the SHIPTV source text so they parse, merge, probe and play like
+// normal playlist entries. Duplicate URLs are ignored by mergeAllChannels, so
+// adding a channel that later appears in the remote playlist is harmless.
+const BUILTIN_EXTRA_CHANNELS_M3U =
+  '#EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/AsimDipto/Logo-box/main/Bangladesh/t-sports-bd.png" group-title="Sports",T Sports\n' +
+  "https://tvsen5.aynaott.com/Tndtrtnudrnurtmu/index.m3u8\n";
+
 // Any channel carrying one of these source tags shows up in the "Live Events" bar
 const LIVE_EVENTS_SOURCE_TAGS = new Set([
   "TapMad",
@@ -276,6 +285,7 @@ let cvIsSeeking = false;
 let cvControlsTimer = null;
 let cvStallTimer = null;
 let cvVideoCheckTimer = null;
+let mainFloat = null; // auto-float (mini player) controller for the main pane
 
 // The user's OWN volume/mute choice. Only the mute button, the volume slider
 // and the keyboard shortcuts may change these — never the autoplay fallback —
@@ -463,8 +473,8 @@ function setAuthTab(mode) {
   const sub = document.getElementById("authSub");
   if (sub) {
     sub.textContent = login
-      ? "Log in to unlock your favorites, watch history and more."
-      : "Create a free account — it stays in this browser only.";
+      ? "Log in to unlock your favorites, watch history and more. Accounts stay on this device."
+      : "Create a free account — it stays in this browser only. You can export a backup to use it on another device.";
   }
   const loginErr = document.getElementById("authLoginError");
   const regErr = document.getElementById("authRegError");
@@ -492,7 +502,7 @@ function onLoginSubmit(event) {
   }
   const account = authFind(name);
   if (!account) {
-    if (errorEl) errorEl.textContent = "No account with that username. Create one first.";
+    if (errorEl) errorEl.textContent = "No account found on this device. Accounts are saved per browser — use “Restore account from backup” below if you created it on another device.";
     return;
   }
   authHash(pass, account.salt).then((hash) => {
@@ -712,11 +722,15 @@ function removeAccountItem(kind, id) {
 
 function exportAccountData() {
   const user = currentUser();
+  const account = user ? authFind(user) : null;
   const payload = {
     app: "Shamim IPTV",
-    type: "account-data",
+    type: "account-backup",
+    version: 2,
     username: user,
     exportedAt: new Date().toISOString(),
+    // Includes the account record so the backup can restore login on another device/browser.
+    account: account ? { u: account.u, salt: account.salt, hash: account.hash, at: account.at } : null,
     favorites: accountFavIds(),
     history: accountHistory(),
   };
@@ -736,28 +750,64 @@ function exportAccountData() {
   }
 }
 
-function importAccountData(file) {
+function importAccountData(file, opts) {
   if (!file) return;
+  const options = opts || {};
   const reader = new FileReader();
   reader.onload = () => {
     try {
       const data = JSON.parse(String(reader.result || "{}"));
       const favs = Array.isArray(data.favorites) ? data.favorites.filter((id) => typeof id === "string" && id) : [];
       const history = Array.isArray(data.history) ? data.history.filter((item) => item && item.name) : [];
-      if (!favs.length && !history.length) throw new Error("empty");
-      if (favs.length) saveJSON(favKey(), Array.from(new Set(accountFavIds().concat(favs))));
-      if (history.length) {
-        const merged = new Map();
-        accountHistory().forEach((item) => merged.set(item.id, item));
-        history.forEach((item) => merged.set(item.id, item));
-        const list = Array.from(merged.values()).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 40);
-        saveJSON(recentKey(), list);
+      const acct = data.account && typeof data.account === "object" ? data.account : null;
+      const hasAccount = !!(acct && typeof acct.u === "string" && acct.u && typeof acct.salt === "string" && typeof acct.hash === "string");
+
+      if (!favs.length && !history.length && !hasAccount) throw new Error("empty");
+
+      // Restore the account record so the same username/password works on this device.
+      let restoredUser = null;
+      if (hasAccount) {
+        const list = authUsers();
+        const idx = list.findIndex((u) => u.u.toLowerCase() === acct.u.toLowerCase());
+        const record = { u: acct.u, salt: acct.salt, hash: acct.hash, at: acct.at || Date.now() };
+        if (idx >= 0) list[idx] = Object.assign({}, list[idx], record);
+        else list.push(record);
+        authSaveUsers(list);
+        restoredUser = acct.u;
       }
+
+      const targetUser = restoredUser || currentUser();
+      const targetFavKey = targetUser ? authKeyFor(LS_FAV, targetUser) : favKey();
+      const targetRecentKey = targetUser ? authKeyFor(AUTH_RECENT_BASE, targetUser) : recentKey();
+
+      if (favs.length) {
+        const existingFavs = loadJSON(targetFavKey, []);
+        const mergedFavs = Array.from(new Set((Array.isArray(existingFavs) ? existingFavs : []).concat(favs)));
+        saveJSON(targetFavKey, mergedFavs);
+      }
+      if (history.length) {
+        const existing = loadJSON(targetRecentKey, []);
+        const merged = new Map();
+        (Array.isArray(existing) ? existing : []).forEach((item) => { if (item && item.id) merged.set(item.id, item); });
+        history.forEach((item) => { if (item && item.id) merged.set(item.id, item); });
+        const list = Array.from(merged.values()).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 40);
+        saveJSON(targetRecentKey, list);
+      }
+
+      // If restoring from the login screen, sign in to the restored account.
+      if (hasAccount && !currentUser()) {
+        saveJSON(AUTH_SESSION_KEY, { u: restoredUser, at: Date.now() });
+        try { sessionStorage.setItem(AUTH_OPEN_FLAG, "1"); } catch {}
+        toast("Account restored — signing you in…");
+        setTimeout(() => location.reload(), 450);
+        return;
+      }
+
       renderAccountLists();
       updateChipCounts();
       if (currentChip === "favs") applyFilters();
       document.dispatchEvent(new CustomEvent("shamim:account-data-changed"));
-      toast("Backup imported");
+      toast(hasAccount ? "Account backup imported" : "Backup imported");
     } catch {
       toast("That file isn't a valid Shamim IPTV backup");
     }
@@ -782,6 +832,14 @@ function setupAccount() {
   document.getElementById("authTabLogin")?.addEventListener("click", () => setAuthTab("login"));
   document.getElementById("authTabRegister")?.addEventListener("click", () => setAuthTab("register"));
   document.getElementById("authClose")?.addEventListener("click", closeAuthModal);
+  document.getElementById("authImportBtn")?.addEventListener("click", () => {
+    document.getElementById("authImportFile")?.click();
+  });
+  document.getElementById("authImportFile")?.addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) importAccountData(file, { fromAuth: true });
+    e.target.value = "";
+  });
   document.getElementById("acctClose")?.addEventListener("click", closeAccountPanel);
   document.getElementById("authModal")?.addEventListener("click", (e) => {
     if (e.target.id === "authModal") closeAuthModal();
@@ -3147,14 +3205,17 @@ function spToggleFullscreen() {
   const frame = $("#splitFrame");
   const icon = $("#sp-fs-icon");
   if (!frame) return;
-  if (!document.fullscreenElement) {
-    frame.requestFullscreen?.().catch(() => {});
+  if (fsElement()) {
+    fsExit();
+    if (icon) icon.className = "fa-solid fa-expand";
+    spShowToast("↙ Exit Fullscreen");
+    return;
+  }
+  if (fsRequest(frame, spVideoEl())) {
     if (icon) icon.className = "fa-solid fa-compress";
     spShowToast("⛶ Fullscreen");
   } else {
-    document.exitFullscreen?.();
-    if (icon) icon.className = "fa-solid fa-expand";
-    spShowToast("↙ Exit Fullscreen");
+    spShowToast("Fullscreen isn't available in this browser");
   }
 }
 
@@ -3786,18 +3847,60 @@ function cvSetVolume(val) {
   cvUpdateVolIcon(parseFloat(val), v.muted);
 }
 
+// ---- Cross-browser fullscreen helpers -------------------------------
+// Desktop browsers support element fullscreen, but some phone browsers
+// (notably iOS Safari) only expose the native video fullscreen. The mini
+// (floating) player also keeps a fixed width, which can stop a plain element
+// fullscreen request from filling the screen — the pane is docked back to its
+// normal slot first. Every button goes through these helpers.
+function fsElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement ||
+    document.msFullscreenElement || null;
+}
+function fsExit() {
+  const fn = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+  try { if (fn) fn.call(document); } catch {}
+}
+function fsVideoFallback(video) {
+  if (!video) return false;
+  const fn = video.webkitEnterFullscreen || video.webkitRequestFullscreen || video.msRequestFullscreen;
+  if (!fn) return false;
+  try { fn.call(video); return true; } catch { return false; }
+}
+function fsRequest(el, video) {
+  if (!el) return false;
+  const fn = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+  if (!fn) return fsVideoFallback(video);
+  try {
+    const p = fn.call(el);
+    if (p && typeof p.catch === "function") p.catch(() => fsVideoFallback(video));
+    return true;
+  } catch {
+    return fsVideoFallback(video);
+  }
+}
+// Leave the floating mini window before a fullscreen request: its fixed width
+// and drop-shadow filter make some phones render fullscreen as a small box.
+function dockFloatBeforeFullscreen(ctl) {
+  try { if (ctl && typeof ctl.isFloating === "function" && ctl.isFloating()) ctl.leave(); } catch {}
+}
+
 function cvToggleFullscreen() {
   const frame = $("#cv-player-frame");
   const icon = $("#cv-fs-icon");
   if (!frame) return;
-  if (!document.fullscreenElement) {
-    frame.requestFullscreen?.().catch(() => {});
+  if (fsElement()) {
+    fsExit();
+    if (icon) icon.className = "fa-solid fa-expand";
+    cvShowToast("↙ Exit Fullscreen");
+    return;
+  }
+  dockFloatBeforeFullscreen(mainFloat);
+  if (fsRequest(frame, $("#main-hybrid-video-node"))) {
     if (icon) icon.className = "fa-solid fa-compress";
     cvShowToast("⛶ Fullscreen");
   } else {
-    document.exitFullscreen?.();
-    if (icon) icon.className = "fa-solid fa-expand";
-    cvShowToast("↙ Exit Fullscreen");
+    cvShowToast("Fullscreen isn't available in this browser");
   }
 }
 
@@ -4072,10 +4175,20 @@ function cvInitVideoEvents() {
   v.onerror = () => { cvShowLoader(false); cvHandleStall(currentStreamUrl); };
   v.ontimeupdate = () => cvUpdateProgress();
   v.ondurationchange = () => cvUpdateProgress();
+  // iOS/WebKit native video fullscreen (used as the fallback above) ends with
+  // its own event instead of fullscreenchange.
+  if (!v._cvNativeFsBound) {
+    v._cvNativeFsBound = true;
+    v.addEventListener("webkitendfullscreen", () => {
+      const icon = $("#cv-fs-icon");
+      if (icon) icon.className = "fa-solid fa-expand";
+      try { mainFloat && mainFloat.refresh(); } catch {}
+    });
+  }
   if (frame && !frame._cvLeaveBound) {
     frame._cvLeaveBound = true;
     frame.addEventListener("mouseleave", () => {
-      if (!document.fullscreenElement) {
+      if (!fsElement()) {
         clearTimeout(cvControlsTimer);
         frame.classList.remove("controls-visible");
       }
@@ -4170,11 +4283,12 @@ function cvRenderFloatChList(query) {
 }
 function cvFloatChSearch(val) { cvRenderFloatChList(val); }
 
-document.addEventListener("fullscreenchange", () => {
+function cvSyncFullscreenUi() {
   try { setTimeout(cvApplyRotation, 60); } catch {}
   const frame = $("#cv-player-frame");
   const icon = $("#cv-fs-icon");
-  if (document.fullscreenElement) {
+  const full = !!fsElement();
+  if (full) {
     if (icon) icon.className = "fa-solid fa-compress";
     if (frame) {
       frame.classList.add("controls-visible");
@@ -4184,7 +4298,12 @@ document.addEventListener("fullscreenchange", () => {
   } else {
     if (icon) icon.className = "fa-solid fa-expand";
     if (frame) { clearTimeout(cvControlsTimer); frame.classList.remove("controls-visible"); }
+    // Bring the mini player back straight away after leaving fullscreen.
+    try { mainFloat && mainFloat.refresh(); } catch {}
   }
+}
+["fullscreenchange", "webkitfullscreenchange", "msfullscreenchange"].forEach((evt) => {
+  document.addEventListener(evt, cvSyncFullscreenUi);
 });
 
 // ── keyboard shortcuts (Space/M/F/P/Arrows/L/S) ──
@@ -4521,12 +4640,14 @@ function adminToggleFullscreen() {
   const frame = $("#adminFrame");
   const icon = $("#adminFsIcon");
   if (!frame) return;
-  if (!document.fullscreenElement) {
-    frame.requestFullscreen?.().catch(() => {});
-    if (icon) icon.className = "fa-solid fa-compress";
-  } else {
-    document.exitFullscreen?.();
+  if (fsElement()) {
+    fsExit();
     if (icon) icon.className = "fa-solid fa-expand";
+    return;
+  }
+  dockFloatBeforeFullscreen(adminFloat);
+  if (fsRequest(frame, $("#adminVideoNode"))) {
+    if (icon) icon.className = "fa-solid fa-compress";
   }
 }
 function adminClosePlayer() {
@@ -4570,7 +4691,7 @@ function setupAutoFloat(pane, opts = {}) {
   }
 
   function enter() {
-    if (floating || !canFloat()) return;
+    if (floating || !canFloat() || fsElement()) return;
     const rect = pane.getBoundingClientRect();
     if (!rect.height) return;
     lastDocTop = docTopOf(pane);
@@ -4608,6 +4729,8 @@ function setupAutoFloat(pane, opts = {}) {
   // overflow-x:hidden} makes body a scroll container), so window.scrollY is
   // always 0. Everything below is therefore based on element positions.
   function update() {
+    // Never re-float or move the pane while anything is fullscreen.
+    if (fsElement()) return;
     if (floating) {
       if (!canFloat()) { leave(); return; }
       if (!pane.getBoundingClientRect().height) { leave(); return; } // really hidden
@@ -4815,7 +4938,7 @@ function setupToolsExtras() {
   } catch (e) { console.error("Tools float failed:", e); }
 
   try {
-    setupAutoFloat($("#playerPane"), {
+    mainFloat = setupAutoFloat($("#playerPane"), {
       thresholdPad: 120,
       canFloat: () => !!currentChannel,
     });
@@ -5424,8 +5547,19 @@ function channelsToM3U(list) {
 // first so the URLs the user hand-picked as "working" become Server 1.
 function withCustomSource(results) {
   const list = loadCustomChannels();
-  if (!list.length) return results;
-  return [{ source: "Custom", text: channelsToM3U(list) }, ...results];
+  // Append the built-in extras to the SHIPTV source so they behave like any
+  // playlist channel (same badges, probing, pinning and category rules).
+  let hasShiptv = false;
+  const merged = results.map((r) => {
+    if (r.source !== "SHIPTV") return { source: r.source, text: r.text };
+    hasShiptv = true;
+    return { source: r.source, text: (r.text || "") + "\n" + BUILTIN_EXTRA_CHANNELS_M3U };
+  });
+  if (!hasShiptv) {
+    merged.push({ source: "SHIPTV", text: "#EXTM3U\n" + BUILTIN_EXTRA_CHANNELS_M3U });
+  }
+  if (!list.length) return merged;
+  return [{ source: "Custom", text: channelsToM3U(list) }, ...merged];
 }
 
 // ---------- small helpers ----------
@@ -6084,8 +6218,8 @@ function setupToolsPage() {
   on("chkMiniFullBtn", "click", () => {
     const frame = $("#chkPlayerFrame");
     if (!frame) return;
-    if (document.fullscreenElement) document.exitFullscreen?.();
-    else frame.requestFullscreen?.();
+    if (fsElement()) fsExit();
+    else fsRequest(frame, chkVideoEl());
   });
   const chkPreview = chkVideoEl();
   if (chkPreview) {
