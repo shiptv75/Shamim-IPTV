@@ -5386,6 +5386,7 @@ async function init() {
   setupHelpDrawer();
   setupServerFilterMenu();
   setupOffChannelToggle();
+  try { setupChipToggle(); } catch (e) { console.error("Category toggle failed to start:", e); }
   setupChipScrollIndicator();
   setupPaneHeightSync();
   setupPlayerControls();
@@ -6276,5 +6277,36 @@ function setupToolsPage() {
   if (n) setChkStatus(`${n} Custom channels saved`);
 }
 
+
+// ---------- Category chip bar: hidden by default, one-tap toggle ----------
+// Hiding the bar gives the player more room and avoids the sticky bar sitting
+// over the video on small/landscape screens. The choice is remembered.
+const CHIPS_HIDDEN_KEY = "shamim_chips_hidden_v1";
+function chipsHiddenPref() {
+  try { return localStorage.getItem(CHIPS_HIDDEN_KEY) !== "0"; } catch { return true; }
+}
+function applyChipsHidden(hidden) {
+  document.body.classList.toggle("chips-hidden", !!hidden);
+  const btn = $("#chipToggleBtn");
+  if (btn) {
+    btn.classList.toggle("active", !hidden);
+    btn.title = hidden ? "Show categories" : "Hide categories";
+    btn.setAttribute("aria-pressed", String(!hidden));
+  }
+  // The bar has no width while hidden, so the arrow state must be recalculated
+  // one frame after it becomes visible again.
+  requestAnimationFrame(() => { try { updateChipArrows(); } catch {} });
+}
+function setupChipToggle() {
+  applyChipsHidden(chipsHiddenPref());
+  $("#chipToggleBtn")?.addEventListener("click", () => {
+    const next = !document.body.classList.contains("chips-hidden");
+    try { localStorage.setItem(CHIPS_HIDDEN_KEY, next ? "1" : "0"); } catch {}
+    applyChipsHidden(next);
+  });
+}
+// Apply immediately (the script lives at the end of <body>) so the bar never
+// flashes on screen before the preference is read.
+applyChipsHidden(chipsHiddenPref());
 
 document.addEventListener("DOMContentLoaded", init);
