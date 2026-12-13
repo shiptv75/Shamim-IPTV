@@ -217,6 +217,9 @@ function dashAttach(video, rawUrl, opts = {}) {
     if (src.keys) {
       try { player.setProtectionData({ "org.w3.clearkey": { clearkeys: src.keys, priority: 1 } }); } catch {}
     }
+    if (opts.settings) {
+      try { player.updateSettings(opts.settings); } catch {}
+    }
     const E = dashjs.MediaPlayer.events || {};
     const announceLevels = () => { if (!stopped && opts.onLevels) opts.onLevels(controller, player); };
     if (E.STREAM_INITIALIZED) player.on(E.STREAM_INITIALIZED, announceLevels);
@@ -3387,6 +3390,9 @@ function playChannel(ch) {
 let playRequestToken = 0;
 
 async function startChannelPlayback(ch) {
+  try {
+    if (typeof window.shamimSportzPauseMini === "function") window.shamimSportzPauseMini();
+  } catch {}
   if (!currentServerList.length) {
     cvShowLoader(false);
     cvShowVideoError();

@@ -12,6 +12,25 @@
   var CACHE_KEY = "shamim_sportz_cache_v1";
   var FAV_BASE = "shamim_sportz_favorites_v1";
   var MAX_SLOTS = 4;
+  /* Live sports DASH mirrors are high bitrate; dash.js defaults only keep a
+     few seconds of buffer, which means every network hiccup freezes the
+     picture. A deeper cushion and a slightly larger live delay play far
+     smoother on phones, at the cost of starting a couple of seconds later. */
+  var DASH_SETTINGS = {
+    streaming: {
+      buffer: {
+        fastSwitchEnabled: true,
+        bufferTimeDefault: 24,
+        bufferTimeAtTopQuality: 36,
+        bufferToKeep: 8
+      },
+      abr: {
+        limitBitrateByPortal: true,
+        initialBitrate: { video: -1, audio: -1 }
+      },
+      delay: { liveDelay: 4, liveDelayFragmentCount: 4 }
+    }
+  };
 
   var CAT_ORDER = ["Football", "Cricket", "Basketball", "Hockey", "Boxing", "WWE", "Tennis", "Racing", "Rugby", "Volleyball", "Badminton", "Golf", "Baseball", "American Football", "Other"];
   var CAT_ICONS = {
@@ -53,6 +72,7 @@
     favs: {},
     pickerBound: false,
     rotateShown: false,
+    openToken: null,
     pendingSlug: ""
   };
 
@@ -315,6 +335,184 @@
     saveFavs();
   }
 
+  /* ---------------- server health + last working server ----------------
+     The sports feed lists many mirrors, and the first one is often slow or
+     dead. Probing a few in parallel and starting on a proven mirror is what
+     keeps the player from sitting on a buffering screen for half a minute. */
+
+  var HEALTH_TTL_MS = 90000;
+  var healthCache = {};
+  var LAST_SRV_KEY = "shamim_sportz_lastsrv_v1";
+
+  function lastServerMap() {
+    var v = readJSON(LAST_SRV_KEY, {});
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  }
+  function rememberServer(match, server) {
+    if (!match || !server) return;
+    var map = lastServerMap();
+    map[match.id] = server.url;
+    var keys = Object.keys(map);
+    if (keys.length > 120) {
+      keys.slice(0, keys.length - 120).forEach(function (k) { delete map[k]; });
+    }
+    writeJSON(LAST_SRV_KEY, map);
+  }
+  function healthKey(server) {
+    return String((server && (server._play || serverPlayUrl(server) || server.url)) || "");
+  }
+  function getHealth(server) {
+    var key = healthKey(server);
+    var c = key ? healthCache[key] : null;
+    if (c && Date.now() - c.at < HEALTH_TTL_MS) return c.status;
+    return "unknown";
+  }
+  function setHealth(url, status) {
+    if (!url) return;
+    healthCache[url] = { status: status, at: Date.now() };
+  }
+  function isTsUrl(url) {
+    return /\.ts(?:[?#]|$)/i.test(String(url || ""));
+  }
+  function readHead(res, limit) {
+    if (!res || !res.body || typeof res.body.getReader !== "function") {
+      return res.text().then(function (t) { return String(t || "").slice(0, limit); });
+    }
+    var reader = res.body.getReader();
+    var dec = typeof TextDecoder !== "undefined" ? new TextDecoder() : null;
+    var out = "";
+    function pump() {
+      return reader.read().then(function (r) {
+        if (r.done) return out;
+        if (r.value && dec) out += dec.decode(r.value, { stream: true });
+        if (out.length >= limit) {
+          try { reader.cancel(); } catch (e) {}
+          return out;
+        }
+        return pump();
+      });
+    }
+    return pump();
+  }
+  function probeUrl(url) {
+    var cached = healthCache[url];
+    if (cached && Date.now() - cached.at < HEALTH_TTL_MS) return Promise.resolve(cached.status);
+    return new Promise(function (resolve) {
+      var done = false;
+      var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      var timer = setTimeout(function () { finish("unknown"); }, 3600);
+      function finish(status) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        try { if (ctrl) ctrl.abort(); } catch (e) {}
+        healthCache[url] = { status: status, at: Date.now() };
+        resolve(status);
+      }
+      fetch(url, { cache: "no-store", mode: "cors", signal: ctrl ? ctrl.signal : undefined })
+        .then(function (res) {
+          if (!res || !res.ok) { finish("dead"); return; }
+          var ct = String((res.headers && res.headers.get("content-type")) || "").toLowerCase();
+          if (ct.indexOf("mpegurl") !== -1 || ct.indexOf("dash+xml") !== -1) { finish("running"); return; }
+          if (isTsUrl(url) || ct.indexOf("video/mp2t") !== -1) {
+            try { if (res.body && res.body.cancel) res.body.cancel(); } catch (e) {}
+            finish("running");
+            return;
+          }
+          return readHead(res, 1800).then(function (text) {
+            var t = String(text || "").trim();
+            if (/^<!doctype|^<html/i.test(t)) { finish("dead"); return; }
+            if (/#EXTM3U|#EXT-X-|<MPD\b/i.test(t)) { finish("running"); return; }
+            if (/^\{/.test(t) && /error|denied|forbidden|unauthorized|"success"\s*:\s*false/i.test(t)) { finish("dead"); return; }
+            finish("unknown");
+          });
+        })
+        .catch(function () { finish("dead"); });
+    });
+  }
+  function probeServer(server) {
+    if (!server || !server.url) return Promise.resolve("dead");
+    var target = serverPlayUrl(server);
+    if (!target) return Promise.resolve("dead");
+    return probeUrl(target).then(function (status) {
+      if (status === "running") server._play = target;
+      return status;
+    });
+  }
+  function prepareServers(match) {
+    if (!match || !match.servers || match.servers.length < 2) return Promise.resolve();
+    var last = lastServerMap()[match.id] || "";
+    var list = match.servers;
+    var queue = list.filter(function (s) { return getHealth(s) === "unknown"; });
+    if (!queue.length) { sortServersByHealth(match, last); return Promise.resolve(); }
+    /* check the mirror that worked last time first, then the rest */
+    queue.sort(function (a, b) {
+      var la = a.url === last ? 0 : 1;
+      var lb = b.url === last ? 0 : 1;
+      return la - lb;
+    });
+    return new Promise(function (resolve) {
+      var done = false;
+      var waitTimer = setTimeout(finish, 1200);
+      function finish() {
+        if (done) return;
+        done = true;
+        clearTimeout(waitTimer);
+        sortServersByHealth(match, last);
+        resolve();
+      }
+      var pending = 0;
+      function next() {
+        if (done) return;
+        var server = queue.shift();
+        if (!server) { if (!pending) finish(); return; }
+        pending++;
+        probeServer(server).then(function (status) {
+          pending--;
+          if (done) return;
+          if (status === "running") finish();
+          else next();
+        });
+      }
+      for (var i = 0; i < Math.min(6, queue.length); i++) next();
+    });
+  }
+  function sortServersByHealth(match, lastUrl) {
+    var rank = { running: 0, unknown: 1, dead: 2 };
+    match.servers.sort(function (a, b) {
+      var ra = rank[getHealth(a)] == null ? 1 : rank[getHealth(a)];
+      var rb = rank[getHealth(b)] == null ? 1 : rank[getHealth(b)];
+      if (ra !== rb) return ra - rb;
+      var la = lastUrl && a.url === lastUrl ? 0 : 1;
+      var lb = lastUrl && b.url === lastUrl ? 0 : 1;
+      return la - lb;
+    });
+  }
+  function proxyStreamUrl(url) {
+    try {
+      return new URL("/api/proxy?url=" + encodeURIComponent(url), location.origin).href;
+    } catch (e) { return ""; }
+  }
+  function serverPlayUrl(server) {
+    if (!server) return "";
+    var raw = String(server.url || "").trim();
+    if (!raw) return "";
+    /* A browser refuses to load http media from an https page, so mixed
+       content mirrors go through our own same-origin proxy, which also
+       fixes the CORS headers those CDNs omit. */
+    if (/^http:\/\//i.test(raw) && location.protocol === "https:") {
+      return proxyStreamUrl(raw);
+    }
+    return raw;
+  }
+  function canProxyServer(server) {
+    if (!server) return false;
+    var raw = String(server.url || "").trim();
+    if (!/^https:\/\//i.test(raw) || /\/api\/proxy\?/i.test(raw)) return false;
+    if (location.protocol !== "https:") return false;
+    return serverKind(server) !== "dash";
+  }
+
   /* ---------------- rendering ---------------- */
 
   function liveCount() {
@@ -402,6 +600,7 @@
       '<div class="sz-team"><img data-sz-logo="' + esc(monogram(m.team2)) + '" src="' + esc(logoSrc(m.logo2, m.team2)) + '" alt="' + esc(m.team2) + '" loading="lazy" referrerpolicy="no-referrer"><span>' + esc(m.team2) + "</span></div>" +
       "</div>" +
       '<div class="sz-card-foot"><span class="sz-league" title="' + esc(m.league) + '">' + esc(m.league) + "</span>" +
+      '<button type="button" class="sz-multi" data-sz-multi="' + esc(m.id) + '" title="Open multi-screen" aria-label="Open multi-screen"><i class="fa-solid fa-table-cells-large"></i></button>' +
       '<button type="button" class="sz-watch" data-sz-play="' + esc(m.id) + '"><i class="fa-solid fa-play"></i> Watch</button></div>' +
       "</article>";
   }
@@ -600,11 +799,20 @@
   function openMatch(match, serverIndex) {
     if (!match) return;
     if (!match.servers.length) { szToast("No stream server for this match yet"); return; }
+    closeMini();
     closeSlots();
     showOverlay();
     S.activeId = 0;
-    addSlot(match, serverIndex || 0, true);
-    maybeRotatePrompt();
+    var token = {};
+    S.openToken = token;
+    var screens = $("szScreens");
+    if (screens) screens.innerHTML = '<div class="sz-cell"><div class="sz-cell-status"><span class="sz-spin"></span><span>Checking servers…</span></div></div>';
+    prepareServers(match).then(function () {
+      if (S.openToken !== token) return;
+      if (!document.body.classList.contains("sz-playing")) return;
+      addSlot(match, serverIndex || 0, true);
+      maybeRotatePrompt();
+    });
   }
   function addSlot(match, serverIndex, makeActive) {
     if (!match || !match.servers.length) { szToast("This match has no servers"); return; }
@@ -625,7 +833,9 @@
       '<button type="button" data-act="close" title="Close screen"><i class="fa-solid fa-xmark"></i></button>' +
       "</div></div>" +
       '<div class="sz-tap-unmute hidden"><i class="fa-solid fa-volume-xmark"></i> Tap for sound</div>';
-    $("szScreens").appendChild(cell);
+    var screens = $("szScreens");
+    if (!S.slots.length && screens) screens.innerHTML = "";
+    screens.appendChild(cell);
     var slot = {
       id: id,
       match: match,
@@ -664,8 +874,10 @@
     v.addEventListener("playing", function () {
       if (slot.closed) return;
       slot.playing = true;
+      slot.attempts = 0;
       clearTimeout(slot.timer);
       clearTimeout(slot.stallTimer);
+      rememberServer(slot.match, slot.match.servers[slot.serverIdx]);
       slot.cell.classList.add("playing");
       slot.cell.classList.remove("error");
       var st = slot.statusEl;
@@ -694,7 +906,7 @@
         if (slot.closed || slot.video.readyState >= 3) return;
         slot.playing = false;
         slotFail(slot, "Stream stalled");
-      }, 14000);
+      }, 9000);
     });
     v.addEventListener("error", function () {
       if (slot.closed || slot.hls || slot.dash) return;
@@ -736,19 +948,12 @@
     slot.playing = false;
     slot.needsUnmute = false;
   }
-  function playableUrl(server) {
-    var url = String(server.url || "").trim();
-    if (!url) return "";
-    if (/^http:\/\//i.test(url) && location.protocol === "https:") {
-      try { return "https://shiptv.vercel.app/api/proxy?url=" + encodeURIComponent(url); } catch (e) {}
-    }
-    return url;
-  }
-  function loadSlot(slot, index) {
+  function loadSlot(slot, index, forceProxy) {
     if (!slot || slot.closed) return;
     var servers = slot.match.servers;
     if (!servers.length) return;
     slot.serverIdx = ((Number(index) || 0) % servers.length + servers.length) % servers.length;
+    slot.proxied = !!forceProxy;
     destroySlotPlayer(slot);
     slot.cell.classList.remove("playing", "error");
     if (slot.statusEl) {
@@ -756,8 +961,9 @@
       slot.statusEl.innerHTML = '<span class="sz-spin"></span><span>Connecting…</span>';
     }
     var server = servers[slot.serverIdx];
-    if (slot.labelEl) slot.labelEl.textContent = "S" + (slot.serverIdx + 1);
-    var url = playableUrl(server);
+    if (slot.labelEl) slot.labelEl.textContent = "S" + (slot.serverIdx + 1) + (slot.proxied ? "P" : "");
+    var url = forceProxy ? proxyStreamUrl(server.url) : serverPlayUrl(server);
+    if (!url) { slotFail(slot, "This mirror needs HTTPS"); return; }
     var kind = serverKind(server);
     var token = {};
     slot.token = token;
@@ -772,6 +978,7 @@
         if (typeof dashAttach !== "function") { slotFail(slot, "DASH player unavailable"); return; }
         slot.dash = dashAttach(slot.video, url, {
           autoPlay: false,
+          settings: DASH_SETTINGS,
           onPlaying: function () { if (isCurrent()) { slot.playing = true; slot.cell.classList.add("playing"); clearTimeout(slot.timer); updateHead(); } },
           onError: function () { if (isCurrent()) slotFail(slot, "DASH stream error"); },
           onLevels: function (ctrl) {
@@ -782,8 +989,24 @@
         });
       } else if (kind === "hls") {
         if (window.Hls && window.Hls.isSupported()) {
-          var h = new window.Hls({ maxBufferLength: 24, backBufferLength: 30, enableWorker: true });
+          var h = new window.Hls({
+            maxBufferLength: 30,
+            maxMaxBufferLength: 60,
+            maxBufferSize: 24 * 1000 * 1000,
+            backBufferLength: 15,
+            capLevelToPlayerSize: true,
+            abrEwmaDefaultEstimate: 600000,
+            lowLatencyMode: false,
+            enableWorker: true,
+            manifestLoadingTimeOut: 15000,
+            manifestLoadingMaxRetry: 3,
+            levelLoadingTimeOut: 12000,
+            levelLoadingMaxRetry: 4,
+            fragLoadingTimeOut: 20000,
+            fragLoadingMaxRetry: 6
+          });
           slot.hls = h;
+          var networkRetries = 0;
           h.on(window.Hls.Events.MANIFEST_PARSED, function () {
             if (!isCurrent()) return;
             if (slot.id === S.activeId) S.hls = h;
@@ -793,9 +1016,14 @@
             if (!isCurrent() || !data || !data.fatal) return;
             if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
               try { h.recoverMediaError(); } catch (e) {}
-            } else {
-              slotFail(slot, "Stream unavailable");
+              return;
             }
+            if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 1) {
+              networkRetries++;
+              try { h.startLoad(); } catch (e) {}
+              return;
+            }
+            failOrProxy(slot, "Stream unavailable");
           });
           h.loadSource(url);
           h.attachMedia(slot.video);
@@ -823,13 +1051,8 @@
 
     slot.timer = setTimeout(function () {
       if (!isCurrent() || slot.playing) return;
-      if (slot.attempts < Math.min(5, servers.length - 1)) {
-        slot.attempts++;
-        loadSlot(slot, slot.serverIdx + 1);
-      } else {
-        slotFail(slot, "Stream unavailable");
-      }
-    }, 18000);
+      failOrProxy(slot, "Stream timeout");
+    }, 16000);
 
     if (slot.id === S.activeId) {
       S.hls = slot.hls || null;
@@ -838,10 +1061,24 @@
     renderChips();
     updateHead();
   }
+  function failOrProxy(slot, message) {
+    if (!slot || slot.closed) return;
+    var server = slot.match && slot.match.servers[slot.serverIdx];
+    if (!slot.proxied && canProxyServer(server)) {
+      loadSlot(slot, slot.serverIdx, true);
+      return;
+    }
+    slotFail(slot, message);
+  }
   function slotFail(slot, message) {
     if (!slot || slot.closed) return;
     clearTimeout(slot.timer);
     destroySlotPlayer(slot);
+    var bad = slot.match.servers[slot.serverIdx];
+    if (bad) {
+      setHealth(serverPlayUrl(bad) || bad.url, "dead");
+      setHealth(bad.url, "dead");
+    }
     slot.cell.classList.remove("playing");
     if (slot.attempts < Math.min(5, slot.match.servers.length - 1)) {
       slot.attempts++;
@@ -889,6 +1126,7 @@
     if (screens) screens.innerHTML = "";
   }
   function closeOverlay() {
+    S.openToken = null;
     closeSlots();
     hideMenus();
     var rotate = $("szRotate");
@@ -900,6 +1138,366 @@
     document.body.classList.remove("sz-playing");
     setTimeout(function () { overlay.classList.add("hidden"); }, 200);
     try { if (typeof fsElement === "function" && fsElement()) fsExit(); } catch (e) {}
+  }
+
+  /* ---------------- mini player (default watch view) ----------------
+     A small docked window like the home page's floating player: one stream,
+     quick controls, and a button that expands it into the multi-screen view. */
+
+  var M = {
+    match: null,
+    serverIdx: 0,
+    token: null,
+    hls: null,
+    dash: null,
+    mpeg: null,
+    timer: null,
+    stallTimer: null,
+    retryTimer: null,
+    playing: false,
+    attempts: 0,
+    closed: true,
+    proxied: false,
+    needsUnmute: false
+  };
+
+  function miniVideo() { return $("szMiniVideo"); }
+  function setMiniStatus(html) {
+    var el = $("szMiniStatus");
+    if (!el) return;
+    el.innerHTML = html;
+  }
+  function setMiniSpin(text) {
+    setMiniStatus('<span class="sz-spin"></span><span>' + esc(text) + "</span>");
+  }
+  function updateMiniServerLabel() {
+    var el = $("szMiniServer");
+    if (!el) return;
+    if (!M.match) { el.textContent = ""; return; }
+    var server = M.match.servers[M.serverIdx];
+    el.textContent = "Server " + (M.serverIdx + 1) + "/" + M.match.servers.length + (server && server.name ? " · " + server.name : "");
+    el.title = server ? server.name : "";
+  }
+  function openMini(match, serverIndex) {
+    if (!match) return;
+    if (!match.servers.length) { szToast("No stream server for this match yet"); return; }
+    var mini = $("szMini");
+    if (!mini) return;
+    if (document.body.classList.contains("sz-playing")) closeOverlay();
+    var token = {};
+    M.token = token;
+    M.match = match;
+    M.serverIdx = Math.max(0, Math.min(match.servers.length - 1, Number(serverIndex) || 0));
+    M.attempts = 0;
+    M.closed = false;
+    M.proxied = false;
+    M.needsUnmute = false;
+    mini.classList.remove("playing");
+    mini.classList.remove("hidden");
+    mini.setAttribute("aria-hidden", "false");
+    requestAnimationFrame(function () { mini.classList.add("open"); });
+    var title = $("szMiniTitle");
+    if (title) title.textContent = match.title;
+    updateMiniServerLabel();
+    setMiniSpin("Checking servers…");
+    pauseSitePlayers();
+    prepareServers(match).then(function () {
+      if (M.token !== token || M.closed) return;
+      var idx = Math.max(0, Math.min(match.servers.length - 1, M.serverIdx));
+      loadMiniStream(idx);
+    });
+  }
+  function loadMiniStream(index, forceProxy) {
+    if (!M.match || M.closed) return;
+    var servers = M.match.servers;
+    if (!servers.length) return;
+    M.serverIdx = ((Number(index) || 0) % servers.length + servers.length) % servers.length;
+    M.proxied = !!forceProxy;
+    destroyMiniPlayer();
+    var mini = $("szMini");
+    if (mini) mini.classList.remove("playing");
+    M.playing = false;
+    setMiniSpin("Connecting…");
+    updateMiniServerLabel();
+    var server = servers[M.serverIdx];
+    var url = forceProxy ? proxyStreamUrl(server.url) : serverPlayUrl(server);
+    if (!url) { setMiniStatus('<i class="fa-solid fa-triangle-exclamation"></i><span>This mirror needs HTTPS</span>'); miniFail("This mirror needs HTTPS", true); return; }
+    var kind = serverKind(server);
+    var v = miniVideo();
+    if (!v) return;
+    var token = {};
+    M.token = token;
+    function current() { return !M.closed && M.token === token && !!M.match; }
+
+    try {
+      if (kind === "dash") {
+        var license = server.kid && server.key ? server.kid + ":" + server.key : "";
+        if (typeof rememberDashMeta === "function") {
+          rememberDashMeta(url, { licenseType: license ? "clearkey" : "none", licenseKey: license, manifestType: "mpd" });
+        }
+        if (typeof dashAttach !== "function") { miniFail("DASH player unavailable"); return; }
+        M.dash = dashAttach(v, url, {
+          autoPlay: false,
+          settings: DASH_SETTINGS,
+          onPlaying: function () { if (current()) miniStarted(); },
+          onError: function () { if (current()) miniFail("DASH stream error"); },
+          onLevels: function () { if (current() && !M.playing) playMiniVideo(); }
+        });
+      } else if (kind === "hls") {
+        if (window.Hls && window.Hls.isSupported()) {
+          var h = new window.Hls({
+            maxBufferLength: 30,
+            maxMaxBufferLength: 60,
+            maxBufferSize: 30 * 1000 * 1000,
+            backBufferLength: 15,
+            capLevelToPlayerSize: true,
+            abrEwmaDefaultEstimate: 600000,
+            lowLatencyMode: false,
+            enableWorker: true,
+            manifestLoadingTimeOut: 15000,
+            manifestLoadingMaxRetry: 3,
+            levelLoadingTimeOut: 12000,
+            levelLoadingMaxRetry: 4,
+            fragLoadingTimeOut: 20000,
+            fragLoadingMaxRetry: 6
+          });
+          M.hls = h;
+          var networkRetries = 0;
+          h.on(window.Hls.Events.MANIFEST_PARSED, function () { if (current()) playMiniVideo(); });
+          h.on(window.Hls.Events.ERROR, function (evt, data) {
+            if (!current() || !data || !data.fatal) return;
+            if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+              try { h.recoverMediaError(); } catch (e) {}
+              return;
+            }
+            if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 1) {
+              networkRetries++;
+              try { h.startLoad(); } catch (e) {}
+              return;
+            }
+            failMiniOrProxy("Stream unavailable");
+          });
+          h.loadSource(url);
+          h.attachMedia(v);
+        } else if (v.canPlayType("application/vnd.apple.mpegurl") || v.canPlayType("application/x-mpegURL")) {
+          v.src = url;
+          v.addEventListener("loadedmetadata", function () { if (current()) playMiniVideo(); }, { once: true });
+        } else {
+          miniFail("HLS is not supported here");
+        }
+      } else if (kind === "ts" && window.mpegts && window.mpegts.isSupported()) {
+        var mp = window.mpegts.createPlayer({ type: "mse", isLive: true, url: url });
+        M.mpeg = mp;
+        mp.attachMediaElement(v);
+        mp.load();
+        mp.play();
+        mp.on(window.mpegts.Events.ERROR, function () { if (current()) miniFail("Stream error"); });
+      } else {
+        v.src = url;
+        v.addEventListener("loadedmetadata", function () { if (current()) playMiniVideo(); }, { once: true });
+      }
+    } catch (e) {
+      miniFail("Stream error");
+      return;
+    }
+
+    M.timer = setTimeout(function () {
+      if (!current() || M.playing) return;
+      failMiniOrProxy("Stream unavailable");
+    }, 16000);
+  }
+  function playMiniVideo() {
+    var v = miniVideo();
+    if (!v || !M.match) return;
+    v.muted = false;
+    var p = v.play();
+    if (p && p.catch) {
+      p.catch(function (err) {
+        if (!M.match) return;
+        v.muted = true;
+        M.needsUnmute = true;
+        try { v.play(); } catch (e) {}
+        var btn = $("szMiniUnmute");
+        if (btn) btn.classList.remove("hidden");
+      });
+    }
+  }
+  function miniStarted() {
+    if (!M.match) return;
+    M.playing = true;
+    clearTimeout(M.timer);
+    clearTimeout(M.stallTimer);
+    M.timer = null;
+    M.stallTimer = null;
+    var mini = $("szMini");
+    if (mini) mini.classList.add("playing");
+    setMiniStatus("");
+    var play = $("szMiniPlay");
+    if (play) play.innerHTML = '<i class="fa-solid fa-pause"></i>';
+    var server = M.match.servers[M.serverIdx];
+    if (server) rememberServer(M.match, server);
+    var unmute = $("szMiniUnmute");
+    if (unmute) unmute.classList.toggle("hidden", !(M.needsUnmute && miniVideo() && miniVideo().muted));
+    updateMiniServerLabel();
+  }
+  function failMiniOrProxy(message) {
+    if (!M.match || M.closed) return;
+    var server = M.match.servers[M.serverIdx];
+    if (!M.proxied && canProxyServer(server)) {
+      loadMiniStream(M.serverIdx, true);
+      return;
+    }
+    miniFail(message);
+  }
+  function miniFail(message, noRetry) {
+    if (!M.match) return;
+    var server = M.match.servers[M.serverIdx];
+    if (server) {
+      setHealth(serverPlayUrl(server) || server.url, "dead");
+      setHealth(server.url, "dead");
+    }
+    destroyMiniPlayer();
+    var mini = $("szMini");
+    if (mini) mini.classList.remove("playing");
+    if (!noRetry && M.attempts < Math.min(5, M.match.servers.length - 1)) {
+      M.attempts++;
+      setMiniStatus('<span class="sz-spin"></span><span>Trying another server…</span>');
+      updateMiniServerLabel();
+      M.retryTimer = setTimeout(function () {
+        if (M.match && !M.closed) loadMiniStream(M.serverIdx + 1);
+      }, 320);
+      return;
+    }
+    setMiniStatus('<i class="fa-solid fa-triangle-exclamation"></i><span>' + esc(message || "Stream unavailable") + '</span><button type="button" data-mini-retry="1">Try next server</button>');
+  }
+  function destroyMiniPlayer() {
+    clearTimeout(M.timer);
+    clearTimeout(M.stallTimer);
+    clearTimeout(M.retryTimer);
+    M.timer = null;
+    M.stallTimer = null;
+    M.retryTimer = null;
+    if (M.hls) { try { M.hls.destroy(); } catch (e) {} M.hls = null; }
+    if (M.dash) { try { M.dash.destroy(); } catch (e) {} M.dash = null; }
+    if (M.mpeg) { try { M.mpeg.destroy(); } catch (e) {} M.mpeg = null; }
+    var v = miniVideo();
+    if (v) {
+      try { v.pause(); } catch (e) {}
+      try { v.removeAttribute("src"); v.load(); } catch (e) {}
+    }
+    M.playing = false;
+    var unmute = $("szMiniUnmute");
+    if (unmute) unmute.classList.add("hidden");
+  }
+  function closeMini() {
+    if ($("szMini") && $("szMini").classList.contains("hidden")) return;    M.closed = true;
+    M.token = {};
+    destroyMiniPlayer();
+    M.match = null;
+    M.attempts = 0;
+    M.needsUnmute = false;
+    var mini = $("szMini");
+    if (!mini) return;
+    mini.classList.remove("open", "playing");
+    mini.setAttribute("aria-hidden", "true");
+    setTimeout(function () { if (!mini.classList.contains("open")) mini.classList.add("hidden"); }, 180);
+    try { if (typeof fsElement === "function" && fsElement() === $("szMiniStage")) fsExit(); } catch (e) {}
+  }
+  function expandMini() {
+    if (!M.match) return;
+    var match = M.match;
+    closeMini();
+    openMatch(match, 0);
+  }
+  function miniNextServer() {
+    if (!M.match) return;
+    M.attempts = 0;
+    loadMiniStream(M.serverIdx + 1);
+  }
+  function toggleMiniPlay() {
+    var v = miniVideo();
+    if (!v || !M.match) return;
+    if (v.paused) {
+      var p = v.play();
+      if (p && p.catch) p.catch(function () {});
+      var btn = $("szMiniPlay");
+      if (btn) btn.innerHTML = '<i class="fa-solid fa-pause"></i>';
+    } else {
+      v.pause();
+      var btn2 = $("szMiniPlay");
+      if (btn2) btn2.innerHTML = '<i class="fa-solid fa-play"></i>';
+    }
+  }
+  function toggleMiniMute() {
+    var v = miniVideo();
+    if (!v) return;
+    v.muted = !v.muted;
+    M.needsUnmute = false;
+    var btn = $("szMiniMute");
+    if (btn) btn.innerHTML = '<i class="fa-solid ' + (v.muted ? "fa-volume-xmark" : "fa-volume-high") + '"></i>';
+    var unmute = $("szMiniUnmute");
+    if (unmute) unmute.classList.add("hidden");
+  }
+  function miniFullscreen() {
+    var stage = $("szMiniStage");
+    var v = miniVideo();
+    if (!stage) return;
+    if (typeof fsRequest === "function") fsRequest(stage, v);
+    else if (stage.requestFullscreen) stage.requestFullscreen().catch(function () {});
+  }
+  function bindMini() {
+    var v = miniVideo();
+    if (v && !v.__szMiniBound) {
+      v.__szMiniBound = true;
+      v.addEventListener("playing", miniStarted);
+      v.addEventListener("timeupdate", function () {
+        if (!M.match || M.playing || v.paused) return;
+        miniStarted();
+      });
+      v.addEventListener("waiting", function () {
+        if (!M.match || !M.playing) return;
+        M.playing = false;
+        var mini = $("szMini");
+        if (mini) mini.classList.remove("playing");
+        setMiniStatus('<span class="sz-spin"></span><span>Buffering…</span>');
+        clearTimeout(M.stallTimer);
+        M.stallTimer = setTimeout(function () {
+          if (!M.match || v.readyState >= 3) return;
+          miniFail("Stream stalled");
+        }, 9000);
+      });
+      v.addEventListener("click", toggleMiniPlay);
+    }
+    var close = $("szMiniClose");
+    if (close) close.addEventListener("click", closeMini);
+    var expand = $("szMiniExpand");
+    if (expand) expand.addEventListener("click", expandMini);
+    var play = $("szMiniPlay");
+    if (play) play.addEventListener("click", toggleMiniPlay);
+    var mute = $("szMiniMute");
+    if (mute) mute.addEventListener("click", toggleMiniMute);
+    var next = $("szMiniNext");
+    if (next) next.addEventListener("click", miniNextServer);
+    var full = $("szMiniFull");
+    if (full) full.addEventListener("click", miniFullscreen);
+    var unmute = $("szMiniUnmute");
+    if (unmute) unmute.addEventListener("click", function () {
+      var el = miniVideo();
+      if (!el) return;
+      el.muted = false;
+      M.needsUnmute = false;
+      unmute.classList.add("hidden");
+      try { el.play(); } catch (e) {}
+      var mb = $("szMiniMute");
+      if (mb) mb.innerHTML = '<i class="fa-solid fa-volume-high"></i>';
+    });
+    var status = $("szMiniStatus");
+    if (status) status.addEventListener("click", function (e) {
+      if (!e.target.closest("[data-mini-retry]")) return;
+      if (!M.match) return;
+      M.attempts = 0;
+      loadMiniStream(M.serverIdx + 1);
+    });
   }
 
   /* ---------------- active audio / UI state ---------------- */
@@ -1211,6 +1809,7 @@
   /* ---------------- events ---------------- */
 
   function bind() {
+    bindMini();
     var pageBtn = $("sportzBtn");
     if (pageBtn) pageBtn.addEventListener("click", togglePage);
 
@@ -1263,12 +1862,18 @@
           if (fm) { toggleFav(fm); render(); }
           return;
         }
-        var playBtn = e.target.closest("[data-sz-play]");
+        var multiBtn = e.target.closest("[data-sz-multi]");
         var card = e.target.closest(".sz-card");
         if (!card) return;
-        var id = playBtn ? playBtn.getAttribute("data-sz-play") : card.getAttribute("data-sz-id");
+        var id = multiBtn
+          ? multiBtn.getAttribute("data-sz-multi")
+          : card.getAttribute("data-sz-id");
         var match = S.byId.get(id);
-        if (match) openMatch(match, 0);
+        if (!match) return;
+        /* Watch (or the card itself) opens the docked mini player, exactly like
+           a channel on the home page. The grid button opens multi-screen. */
+        if (multiBtn) openMatch(match, 0);
+        else openMini(match, 0);
       });
       grid.addEventListener("keydown", function (e) {
         if (e.key !== "Enter" && e.key !== " ") return;
@@ -1276,7 +1881,7 @@
         if (!card || e.target.closest("button")) return;
         e.preventDefault();
         var match = S.byId.get(card.getAttribute("data-sz-id"));
-        if (match) openMatch(match, 0);
+        if (match) openMini(match, 0);
       });
     }
 
@@ -1493,10 +2098,16 @@
     if (!m) return;
     S.pendingSlug = "";
     if (!document.body.classList.contains("sportz-mode")) openPage();
-    setTimeout(function () { openMatch(m, 0); }, 260);
+    setTimeout(function () { openMini(m, 0); }, 260);
   }
 
   /* ---------------- init ---------------- */
+
+  /* The home page calls this before it starts a channel, so the docked Sportz
+     mini player never plays audio underneath the main player. */
+  window.shamimSportzPauseMini = function () {
+    try { closeMini(); } catch (e) {}
+  };
 
   function init() {
     if (!$("sportzPage")) return;
