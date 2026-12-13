@@ -33,7 +33,40 @@ const ALLOWED_HOST_SUFFIXES = [
   "githubusercontent.com", // raw / gist / objects.githubusercontent.com
   "tapmad.com",           // TapMad live streams (Referer-protected CDN)
   "akamaized.net",        // SonyLiv live streams (CORS-blocked CDN)
-  "iptv-kbtvpro.vercel.app" // KBTV playlist host (fallback when public CORS proxies fail)
+  "iptv-kbtvpro.vercel.app", // KBTV playlist host (fallback when public CORS proxies fail)
+
+  // Sportz multi-screen mirrors. Most of these publish plain http:// or omit
+  // CORS headers, so the Sportz player routes them through this same-origin
+  // endpoint. Playlists are rewritten here, segments are streamed through.
+  "pishow.tv",
+  "cdntv.online",
+  "ftpbdlive.com",
+  "telekomsrbije.com",
+  "aynaott.com",
+  "toffeelive.com",
+  "streamhostingcdn.top",
+  "aiv-cdn.net",
+  "pv-cdn.net",
+  "amagi.tv",
+  "msnetworks.net",
+  "cloudfront.net",
+  "hotstar.com",
+  "rutube.ru",
+  "hzzdkj.cn",
+  "zapitv.com",
+  "atnicdn.com",
+  "dishhome.com.np",
+  "jio.com",
+  "satlabscloud.com.br",
+  "starsportshindiii.pages.dev",
+  "sonymtmnew-akamaized.pages.dev",
+  "warm-caverns-48629-92fab798385f.herokuapp.com",
+  "27.124.71.27",
+  "85.237.89.160",
+  "92.114.85.87",
+  "88.212.15.50",
+  "45.184.109.10",
+  "103.205.132.29"
 ];
 
 // আপস্ট্রিম খুব ধীর হলে রিকোয়েস্ট আটকে না থাকার জন্য
