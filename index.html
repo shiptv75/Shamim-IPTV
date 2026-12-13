@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
 
-<link rel="stylesheet" href="css/style.css?v=20261211a">
+<link rel="stylesheet" href="css/style.css?v=20261213a">
 </head>
 <body>
 
@@ -51,6 +51,10 @@
       <button id="offToggleBtn" class="off-toggle-btn" title="Show OFF channels too" aria-pressed="false">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/><path class="off-toggle-slash" d="M3 3l18 18"/></svg>
         <span class="only-desktop-label off-toggle-label">ON only</span>
+      </button>
+      <button id="sportzBtn" class="server-filter-btn sportz-btn" title="Sportz Zone — live cricket, football and more" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11l-1 8.5L19.5 10H13l0-8z"/></svg>
+        <span class="only-desktop-label">Sportz</span>
       </button>
       <button id="toolsBtn" class="server-filter-btn tools-btn" title="Tools — M3U Checker and saved playlists" aria-pressed="false">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4 2.6-2.6z"/></svg>
@@ -546,6 +550,50 @@
     </div>
   </section>
 
+  <!-- ===== SPORTZ ZONE (live cricket / football match hub) — shown instead of the channel UI when "Sportz" is open ===== -->
+  <section id="sportzPage" class="sportz-page">
+    <div class="sportz-wrap">
+      <div class="sportz-hero">
+        <div class="sportz-hero-text">
+          <span class="sportz-kicker"><i class="fa-solid fa-bolt"></i> Sportz Zone</span>
+          <h1>Live Cricket &amp; Football</h1>
+          <p>Every match, every server. <b id="szLiveCount">0 live now</b></p>
+        </div>
+        <div class="sportz-hero-tools">
+          <label class="sportz-search">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input id="szSearch" type="search" placeholder="Search matches, teams or leagues…" autocomplete="off">
+            <button id="szSearchClear" class="hidden" type="button" aria-label="Clear search">✕</button>
+          </label>
+          <button id="szRefreshBtn" class="sportz-refresh" type="button" title="Refresh matches">
+            <i class="fa-solid fa-rotate"></i><span>Refresh</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="sportz-filters">
+        <div class="sportz-cats" id="szCats" aria-label="Sports"></div>
+        <div class="sportz-status" id="szStatus" aria-label="Match status"></div>
+      </div>
+
+      <div class="sportz-grid" id="szGrid"></div>
+
+      <div class="sportz-skeleton" id="szSkeleton" aria-hidden="true">
+        <div class="sportz-skel-card"></div><div class="sportz-skel-card"></div><div class="sportz-skel-card"></div>
+        <div class="sportz-skel-card"></div><div class="sportz-skel-card"></div><div class="sportz-skel-card"></div>
+      </div>
+
+      <div class="sportz-empty hidden" id="szEmpty">
+        <div class="sportz-empty-ico"><i class="fa-solid fa-satellite-dish"></i></div>
+        <h3>No matches found</h3>
+        <p>Try another category or search term.</p>
+        <button id="szResetFilters" class="sportz-btn" type="button">Reset filters</button>
+      </div>
+
+      <div class="sportz-data-note" id="szUpdated"></div>
+    </div>
+  </section>
+
   <!-- ===== FOOTER (full width, below player + sidebar) ===== -->
   <footer class="site-footer">
     <div class="footer-side footer-left">
@@ -663,13 +711,91 @@
   </div>
 </div>
 
+<!-- ===== SPORTZ PLAYER (multi-screen, up to 4 matches) ===== -->
+<div id="szOverlay" class="sz-overlay hidden" aria-hidden="true">
+  <div id="szStage" class="sz-stage sz-aspect-stretch">
+    <div id="szScreens" class="sz-screens multi-1"></div>
+
+    <div id="szOsd" class="sz-osd" aria-hidden="true">
+      <i id="szOsdIcon" class="fa-solid fa-volume-high"></i>
+      <span id="szOsdText">100%</span>
+      <span class="sz-osd-bar"><i id="szOsdFill"></i></span>
+    </div>
+
+    <div id="szUi" class="sz-ui">
+      <div class="sz-topbar">
+        <div class="sz-top-left">
+          <button id="szBack" class="sz-pbtn" type="button" title="Close player"><i class="fa-solid fa-chevron-left"></i></button>
+          <div class="sz-match-head">
+            <b id="szMatchName">Match</b>
+            <span id="szMatchMeta">Sportz</span>
+          </div>
+        </div>
+        <div class="sz-server-wrap"><div id="szServerChips" class="sz-server-chips"></div></div>
+        <div class="sz-top-right">
+          <button id="szReload" class="sz-pbtn" type="button" title="Reload stream"><i class="fa-solid fa-rotate-right"></i></button>
+          <button id="szAddScreen" class="sz-pbtn" type="button" title="Add match screen"><i class="fa-solid fa-plus"></i></button>
+          <button id="szFs" class="sz-pbtn" type="button" title="Fullscreen"><i class="fa-solid fa-expand"></i></button>
+          <button id="szSettingsBtn" class="sz-pbtn" type="button" title="Settings"><i class="fa-solid fa-gear"></i></button>
+        </div>
+      </div>
+
+      <div id="szSettingsMenu" class="sz-menu hidden">
+        <button type="button" data-act="quality"><i class="fa-solid fa-sliders"></i> Quality <span id="szQualityValue">Auto</span></button>
+        <button type="button" data-act="aspect"><i class="fa-solid fa-crop-simple"></i> Aspect <span id="szAspectValue">Stretch</span></button>
+        <button type="button" data-act="pip"><i class="fa-solid fa-clone"></i> Picture in Picture</button>
+        <button type="button" data-act="share"><i class="fa-solid fa-share-nodes"></i> Share match</button>
+      </div>
+      <div id="szQualityMenu" class="sz-menu sz-quality-menu hidden"></div>
+
+      <div class="sz-bottombar">
+        <button id="szMuteBtn" class="sz-pbtn" type="button" title="Mute"><i class="fa-solid fa-volume-high"></i></button>
+        <input id="szVolume" class="sz-volume" type="range" min="0" max="100" value="100" aria-label="Volume">
+        <span id="szStatusTag" class="sz-status-tag"><i></i> LIVE</span>
+        <span id="szServerTag" class="sz-server-tag">Server 1</span>
+        <span class="sz-hint">Tap a screen to control its audio</span>
+        <button id="szCloseAll" class="sz-pbtn sz-close-all" type="button" title="Close"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+    </div>
+
+    <div id="szRotate" class="sz-rotate hidden">
+      <div class="sz-rotate-card">
+        <div class="sz-rotate-ico"><i class="fa-solid fa-mobile-screen-button"></i></div>
+        <h3>Better in fullscreen</h3>
+        <p>Rotate your phone or go fullscreen for the biggest picture.</p>
+        <button id="szRotateFs" class="sportz-btn" type="button"><i class="fa-solid fa-expand"></i> Go Fullscreen</button>
+        <button id="szRotateClose" class="sportz-btn ghost" type="button">Keep this view</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="szPicker" class="sz-picker hidden" aria-hidden="true">
+  <div class="sz-picker-card">
+    <header class="sz-picker-head">
+      <div>
+        <span class="sz-picker-badge"><i class="fa-solid fa-table-cells-large"></i></span>
+        <h3>Add a match screen</h3>
+        <p>Watch up to 4 matches at the same time</p>
+      </div>
+      <button id="szPickerClose" class="sz-pbtn" type="button" title="Close"><i class="fa-solid fa-xmark"></i></button>
+    </header>
+    <label class="sportz-search sz-picker-search">
+      <i class="fa-solid fa-magnifying-glass"></i>
+      <input id="szPickerSearch" type="search" placeholder="Search matches…" autocomplete="off">
+    </label>
+    <div id="szPickerList" class="sz-picker-list"></div>
+  </div>
+</div>
+
 <div id="toast" class="toast hidden"></div>
 
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.15/hls.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mpegts.js/1.7.3/mpegts.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dashjs/5.3.0/legacy/umd/dash.all.min.js"></script>
-<script src="js/app.js?v=20261211a"></script>
-<script src="app-live-events.js?v=20261211a"></script>
+<script src="js/app.js?v=20261213a"></script>
+<script src="app-live-events.js?v=20261213a"></script>
+<script src="js/sportz.js?v=20261213a"></script>
 </body>
 </html>
