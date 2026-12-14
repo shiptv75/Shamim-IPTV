@@ -1363,6 +1363,8 @@
     mini.classList.remove("playing");
     mini.classList.remove("hidden");
     mini.setAttribute("aria-hidden", "false");
+    var stub = $("szStageStub");
+    if (stub) stub.classList.add("hidden");
     requestAnimationFrame(function () { mini.classList.add("open"); });
     var title = $("szMiniTitle");
     if (title) title.textContent = match.title;
@@ -1568,6 +1570,8 @@
     if (!mini) return;
     mini.classList.remove("open", "playing");
     mini.setAttribute("aria-hidden", "true");
+    var stub = $("szStageStub");
+    if (stub) stub.classList.remove("hidden");
     setTimeout(function () { if (!mini.classList.contains("open")) mini.classList.add("hidden"); }, 180);
     try { if (typeof fsElement === "function" && fsElement() === $("szMiniStage")) fsExit(); } catch (e) {}
   }
@@ -1978,13 +1982,8 @@
 
   function bind() {
     bindMini();
-    var pageBtn = $("sportzBtn");
-    if (pageBtn) pageBtn.addEventListener("click", togglePage);
-
-    var home = $("homeBtn");
-    if (home) home.addEventListener("click", closePage);
-    var tools = $("toolsBtn");
-    if (tools) tools.addEventListener("click", closePage);
+    /* Header tabs (/ , /Sportz , /Tools , /Movies) are wired by the page router
+       in app.js — clicking them changes the URL and opens the right section. */
 
     var refresh = $("szRefreshBtn");
     if (refresh) refresh.addEventListener("click", function () { loadMatches(true); });
@@ -2265,7 +2264,10 @@
     var m = S.matches.find(function (x) { return x.slug === wanted || x.id === wanted; });
     if (!m) return;
     S.pendingSlug = "";
-    if (!document.body.classList.contains("sportz-mode")) openPage();
+    if (!document.body.classList.contains("sportz-mode")) {
+      if (window.shamimRouter && typeof window.shamimRouter.go === "function") window.shamimRouter.go("sportz");
+      else openPage();
+    }
     setTimeout(function () { openMini(m, 0); }, 260);
   }
 
@@ -2275,6 +2277,17 @@
      mini player never plays audio underneath the main player. */
   window.shamimSportzPauseMini = function () {
     try { closeMini(); } catch (e) {}
+  };
+  /* Used by the header router (app.js) when /Sportz is opened or left. */
+  window.shamimSportzOpen = function () {
+    try { openPage(); } catch (e) {}
+  };
+  window.shamimSportzClose = function () {
+    try {
+      if (document.body.classList.contains("sz-playing")) closeOverlay();
+      closeMini();
+      closePage();
+    } catch (e) {}
   };
 
   function init() {
@@ -2287,7 +2300,10 @@
     maybeOpenPending();
     /* Deep links open the page (and start loading). The home page itself never
        downloads the sports feed until Sportz is actually opened. */
-    if (S.pendingSlug) openPage();
+    if (S.pendingSlug) {
+      if (window.shamimRouter && typeof window.shamimRouter.go === "function") window.shamimRouter.go("sportz");
+      else openPage();
+    }
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

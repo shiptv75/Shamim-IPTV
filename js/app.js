@@ -2802,11 +2802,102 @@ function stopLiveEventsAutoScroll() {
   }
 }
 
+// =====================================================================
+// PAGE ROUTER  —  /  ,  /Sportz  ,  /Tools  ,  /Movies
+// Cloudflare Pages rewrites these pretty paths to index.html through the
+// `_redirects` file, so a direct visit or a refresh opens the same section
+// instead of a 404. Tab buttons call shamimRouter.go(...) and the browser
+// back/forward buttons are handled through popstate.
+// =====================================================================
+const ROUTE_PATHS = { home: "/", sportz: "/Sportz", tools: "/Tools", movies: "/Movies" };
+let _route = "home";
+
+function routeFromPath(pathname) {
+  const p = String(pathname || "/").replace(/\/+$/, "").toLowerCase();
+  if (p === "/sportz") return "sportz";
+  if (p === "/tools") return "tools";
+  if (p === "/movies") return "movies";
+  return "home";
+}
+function applyRoute(page) {
+  const next = ROUTE_PATHS[page] ? page : "home";
+  _route = next;
+  const body = document.body;
+  body.dataset.page = next;
+  body.classList.toggle("movies-mode", next === "movies");
+  try {
+    document.title = next === "sportz" ? "Sportz \u2014 Shamim IPTV"
+      : next === "tools" ? "Tools \u2014 Shamim IPTV"
+      : next === "movies" ? "Movies \u2014 Shamim IPTV"
+      : "Shamim IPTV \u2014 Live TV Streaming";
+  } catch {}
+
+  // Leave the other sections before opening the requested one.
+  if (next !== "sportz") {
+    if (typeof window.shamimSportzClose === "function") { try { window.shamimSportzClose(); } catch {} }
+    else body.classList.remove("sportz-mode");
+  }
+  if (next !== "tools") { try { closeToolsPage(); } catch {} }
+
+  [["sportzBtn", "sportz"], ["toolsBtn", "tools"], ["moviesBtn", "movies"]].forEach(([id, p]) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const on = p === next;
+    el.classList.toggle("active", on);
+    el.setAttribute("aria-pressed", String(on));
+    if (on) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current");
+  });
+
+  if (next === "sportz") {
+    body.classList.add("sportz-mode");
+    if (typeof window.shamimSportzOpen === "function") { try { window.shamimSportzOpen(); } catch {} }
+    else setTimeout(() => { if (_route === "sportz" && !document.body.classList.contains("sportz-mode")) applyRoute("sportz"); }, 60);
+  } else if (next === "tools") {
+    try { openToolsPage(); } catch {}
+  }
+  try { window.scrollTo({ top: 0, behavior: "auto" }); } catch {}
+}
+
+const shamimRouter = {
+  current() { return _route; },
+  go(page, opts) {
+    const next = ROUTE_PATHS[page] ? page : "home";
+    const options = opts || {};
+    const path = ROUTE_PATHS[next];
+    try {
+      if (options.replace) history.replaceState({ page: next }, "", path);
+      else if (routeFromPath(location.pathname) !== next) history.pushState({ page: next }, "", path);
+    } catch {}
+    applyRoute(next);
+  },
+  sync() { applyRoute(routeFromPath(location.pathname)); },
+};
+window.shamimRouter = shamimRouter;
+
+function setupRouter() {
+  const on = (id, page) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("click", (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button === 1) return;
+      e.preventDefault();
+      if (page === "home") { try { setChip("all"); } catch {} }
+      shamimRouter.go(page);
+    });
+  };
+  on("homeBtn", "home");
+  on("sportzBtn", "sportz");
+  on("toolsBtn", "tools");
+  on("moviesBtn", "movies");
+  const mh = document.getElementById("moviesHomeBtn");
+  if (mh) mh.addEventListener("click", (e) => { e.preventDefault(); shamimRouter.go("home"); });
+  window.addEventListener("popstate", () => shamimRouter.sync());
+  shamimRouter.sync();
+}
+
 // ---------- Search ----------
 function setupHomeButton() {
-  const btn = $("#homeBtn");
-  if (!btn) return;
-  btn.addEventListener("click", () => { closeToolsPage(); setChip("all"); });
+  // The brand/logo is wired by setupRouter() so it navigates to "/" as well.
 }
 
 function setupSearch() {
@@ -2815,6 +2906,9 @@ function setupSearch() {
   const input = $("#searchInput");
   const clearBtn = $("#searchClear");
   if (!input || !clearBtn) return;
+  input.addEventListener("focus", () => {
+    if (_route !== "home") shamimRouter.go("home");
+  });
   input.addEventListener("input", () => {
     clearBtn.classList.toggle("hidden", !input.value.trim());
     applyFilters();
@@ -5387,6 +5481,7 @@ async function init() {
   try { setupToolsPage(); } catch (e) { console.error("Tools page failed to start:", e); } // never let Tools block the main site
   try { setupToolsExtras(); } catch (e) { console.error("Tools extras failed to start:", e); }
   try { setupPlayground(); } catch (e) { console.error("Playground failed to start:", e); }
+  try { setupRouter(); } catch (e) { console.error("Router failed to start:", e); }
   setupHomeButton();
   setupSearch();
   setupHelpDrawer();
