@@ -32,6 +32,174 @@
     }
   };
 
+  /* ------------------------------------------------------------
+     DASH ENGINE — shaka first, dash.js as fallback.
+     This CDN's live MPD is dynamic with a long minimumUpdatePeriod and
+     ClearKey-encrypted CMAF segments. dash.js appends the first segment
+     and then freezes about four seconds in, while shaka's
+     ignoreMinBufferTime/autoCorrectDrift path keeps the live edge and
+     plays continuously. shaka is therefore the primary engine; dash.js
+     stays only for browsers/builds where shaka is unavailable.
+     ------------------------------------------------------------ */
+  var shakaPolyfillsInstalled = false;
+  var shakaSupportCache = null;
+
+  function shakaReady() {
+    if (shakaSupportCache !== null) return shakaSupportCache;
+    shakaSupportCache = false;
+    try {
+      if (window.shaka && window.shaka.Player && window.shaka.Player.isBrowserSupported) {
+        if (!shakaPolyfillsInstalled) {
+          window.shaka.polyfill.installAll();
+          shakaPolyfillsInstalled = true;
+        }
+        shakaSupportCache = !!window.shaka.Player.isBrowserSupported();
+      }
+    } catch (e) { shakaSupportCache = false; }
+    return shakaSupportCache;
+  }
+  function shakaKeyPair(kid, key) {
+    var k = String(kid || "").replace(/[^0-9a-f]/gi, "");
+    var v = String(key || "").replace(/[^0-9a-f]/gi, "");
+    return k && v ? { kid: k, key: v } : null;
+  }
+  function shakaAttach(video, rawUrl, server, opts) {
+    opts = opts || {};
+    var stopped = false;
+    var player = null;
+    var stallTimer = null;
+    var controller = {
+      engine: "shaka",
+      destroy: function () {
+        stopped = true;
+        clearTimeout(stallTimer);
+        stallTimer = null;
+        if (player) { try { player.destroy(); } catch (e) {} player = null; }
+      },
+      getRepresentations: function (kind) {
+        if (!player || kind !== "video") return [];
+        var variants = [];
+        try { variants = player.getVariantTracks() || []; } catch (e) { return []; }
+        var out = [];
+        var seen = {};
+        variants.forEach(function (t) {
+          if (!t || !t.height) return;
+          var key = t.height + "x" + (t.width || 0) + "@" + (t.bandwidth || 0);
+          if (seen[key]) return;
+          seen[key] = true;
+          out.push({ height: t.height, width: t.width, bitrate: t.bandwidth, id: t.id });
+        });
+        return out;
+      },
+      setAutoSwitchQualityFor: function (kind, on) {
+        if (!player || kind !== "video") return;
+        try { player.configure({ abr: { enabled: !!on } }); } catch (e) {}
+      },
+      setQualityFor: function (kind, idx) {
+        if (!player || kind !== "video") return;
+        var rep = this.getRepresentations("video")[idx];
+        if (!rep) return;
+        try {
+          var variants = player.getVariantTracks() || [];
+          var track = variants.filter(function (t) {
+            return t.height === rep.height && (t.bandwidth || 0) === (rep.bitrate || 0);
+          })[0] || variants[idx];
+          player.configure({ abr: { enabled: false } });
+          if (track) player.selectVariantTrack(track, true);
+        } catch (e) {}
+      },
+      seekToLive: function () {
+        if (!player) return;
+        try {
+          if (typeof player.goToLive === "function") player.goToLive();
+          else if (typeof player.seekToLive === "function") player.seekToLive();
+        } catch (e) {}
+      }
+    };
+    if (!shakaReady()) {
+      if (opts.onError) opts.onError("shaka unavailable");
+      return controller;
+    }
+
+    function clearStall() {
+      clearTimeout(stallTimer);
+      stallTimer = null;
+    }
+    function onPlaying() { clearStall(); }
+    function onTimeUpdate() { if (!video.paused) clearStall(); }
+    function onWaiting() {
+      if (stopped) return;
+      clearTimeout(stallTimer);
+      /* A live feed that stops buffering is normally behind the live edge.
+         Jump back to it instead of letting the stream sit frozen. */
+      stallTimer = setTimeout(function () {
+        if (stopped || video.readyState >= 3) return;
+        controller.seekToLive();
+        try {
+          var p = video.play();
+          if (p && p.catch) p.catch(function () {});
+        } catch (e) {}
+      }, 5000);
+    }
+    video.addEventListener("playing", onPlaying);
+    video.addEventListener("timeupdate", onTimeUpdate);
+    video.addEventListener("waiting", onWaiting);
+
+    var keys = shakaKeyPair(server && server.kid, server && server.key);
+    if (!keys) {
+      /* Fall back to the #KODIPROP metadata app.js already remembered for
+         this URL (hex KID:KEY), so a server without explicit kid/key still
+         decrypts. */
+      try {
+        var meta = typeof dashMetaFor === "function" ? dashMetaFor(rawUrl) : null;
+        if (meta && meta.licenseKey) {
+          var parts = String(meta.licenseKey).split(":");
+          keys = shakaKeyPair(parts[0], parts[1]);
+        }
+      } catch (e) {}
+    }
+
+    player = new window.shaka.Player();
+    player.attach(video).then(function () {
+      if (stopped) return;
+      var cfg = {
+        abr: { enabled: true },
+        manifest: { dash: { ignoreMinBufferTime: true, autoCorrectDrift: true } },
+        streaming: {
+          ignoreTextStreamFailures: true,
+          alwaysStreamText: false,
+          bufferingGoal: 16,
+          rebufferingGoal: 3,
+          bufferBehind: 30
+        },
+        drm: { servers: {}, clearKeys: {} }
+      };
+      if (keys) cfg.drm.clearKeys[keys.kid] = keys.key;
+      player.configure(cfg);
+      player.addEventListener("error", function (ev) {
+        if (stopped || !opts.onError) return;
+        var detail = ev && ev.detail;
+        var code = detail && detail.code ? " (code " + detail.code +
+          (detail.data && detail.data.length ? ": " + detail.data.join(",") : "") + ")" : "";
+        opts.onError("DASH stream error" + code);
+      });
+      return player.load(rawUrl);
+    }).then(function () {
+      if (stopped) return;
+      if (opts.onLevels) opts.onLevels(controller, player);
+    }).catch(function (err) {
+      if (stopped) return;
+      if (opts.onError) opts.onError(String((err && (err.message || err.code)) || "DASH load failed"));
+    });
+    return controller;
+  }
+  function attachDashStream(video, url, server, opts) {
+    if (shakaReady()) return shakaAttach(video, url, server, opts);
+    if (typeof dashAttach === "function") return dashAttach(video, url, opts);
+    if (opts && opts.onError) opts.onError("DASH player unavailable");
+    return { engine: "none", destroy: function () {} };
+  }
+
   var CAT_ORDER = ["Football", "Cricket", "Basketball", "Hockey", "Boxing", "WWE", "Tennis", "Racing", "Rugby", "Volleyball", "Badminton", "Golf", "Baseball", "American Football", "Other"];
   var CAT_ICONS = {
     All: "fa-layer-group",
@@ -975,8 +1143,8 @@
         if (typeof rememberDashMeta === "function") {
           rememberDashMeta(url, { licenseType: license ? "clearkey" : "none", licenseKey: license, manifestType: "mpd" });
         }
-        if (typeof dashAttach !== "function") { slotFail(slot, "DASH player unavailable"); return; }
-        slot.dash = dashAttach(slot.video, url, {
+        if (typeof dashAttach !== "function" && typeof shakaAttach !== "function") { slotFail(slot, "DASH player unavailable"); return; }
+        slot.dash = attachDashStream(slot.video, url, server, {
           autoPlay: false,
           settings: DASH_SETTINGS,
           onPlaying: function () { if (isCurrent()) { slot.playing = true; slot.cell.classList.add("playing"); clearTimeout(slot.timer); updateHead(); } },
@@ -1235,8 +1403,8 @@
         if (typeof rememberDashMeta === "function") {
           rememberDashMeta(url, { licenseType: license ? "clearkey" : "none", licenseKey: license, manifestType: "mpd" });
         }
-        if (typeof dashAttach !== "function") { miniFail("DASH player unavailable"); return; }
-        M.dash = dashAttach(v, url, {
+        if (typeof dashAttach !== "function" && typeof shakaAttach !== "function") { miniFail("DASH player unavailable"); return; }
+        M.dash = attachDashStream(v, url, server, {
           autoPlay: false,
           settings: DASH_SETTINGS,
           onPlaying: function () { if (current()) miniStarted(); },
