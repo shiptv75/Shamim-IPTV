@@ -87,20 +87,23 @@ a{ color: inherit; text-decoration: none; }
 /* ============ TOPBAR ============ */
 .topbar{
   position: sticky; top:0; z-index:40;
-  display:flex; align-items:center; gap:16px;
+  display:grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+  align-items:center; gap:12px;
   padding: 12px 20px;
   background: rgba(4,9,18,0.75);
   backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--line);
 }
-.topbar-left{ display:flex; align-items:center; gap:10px; }
+.topbar-left{ display:flex; align-items:center; gap:10px; min-width:0; }
+.topbar-tabs{ display:flex; align-items:center; gap:8px; flex:0 0 auto; }
+.topbar-clock{ display:flex; align-items:center; justify-content:center; }
 .brand{ display:flex; align-items:center; gap:9px; padding:4px; border-radius: var(--r-sm); transition: opacity .15s; }
 .brand:hover{ opacity:.85; }
 .brand-word{ font-family: var(--font-display); font-weight:700; font-size:16px; letter-spacing:1px; white-space:nowrap; }
 .brand-word span{ color: var(--glow); }
 
 .topbar-search{
-  flex:1; max-width:480px; margin:0 auto;
+  flex:1 1 120px; max-width:320px; min-width:0; margin:0;
   display:flex; align-items:center; gap:8px;
   background: var(--surface); border:1px solid var(--line); border-radius: 999px;
   padding: 9px 16px; color: var(--muted);
@@ -111,7 +114,7 @@ a{ color: inherit; text-decoration: none; }
 .topbar-search input::placeholder{ color: var(--muted-2); }
 .search-clear{ color: var(--muted); font-size:14px; }
 
-.topbar-right{ display:flex; align-items:center; gap:12px; }
+.topbar-right{ display:flex; align-items:center; justify-content:flex-end; gap:12px; min-width:0; }
 .live-clock{
   font-family: var(--font-mono); font-size:14px; font-weight:700; color:#fff;
   letter-spacing:1.5px; padding: 8px 14px; border-radius: 999px;
@@ -941,6 +944,60 @@ body.chips-hidden .player-pane{ top: 63px; }
   .footer-side{ min-width:0; }
   .footer-right{ justify-content:center; }
 }
+
+/* ============================================================
+   PAGE STATE  —  one HTML, routed by the header tabs
+   Home:   body[data-page="home"]   (default)
+   Sportz: body.sportz-mode         -> #sportzPage
+   Tools:  body.tools-mode          -> #toolsPage
+   Movies: body.movies-mode         -> #moviesPage
+   ============================================================ */
+/* Servers + Categories belong to the home channel browser only. */
+body[data-page="sportz"] .server-filter-wrap,
+body[data-page="sportz"] #chipToggleBtn,
+body[data-page="tools"] .server-filter-wrap,
+body[data-page="tools"] #chipToggleBtn,
+body[data-page="movies"] .server-filter-wrap,
+body[data-page="movies"] #chipToggleBtn{ display:none !important; }
+
+body.movies-mode .chip-bar-wrap,
+body.movies-mode .body-wrap,
+body.movies-mode .live-events-section,
+body.movies-mode #liveEventsSection{ display:none !important; }
+/* The home autoplay "turn on sound" prompt belongs to the home player only. */
+body.sportz-mode .autoplay-unmute,
+body.tools-mode .autoplay-unmute,
+body.movies-mode .autoplay-unmute{ display:none !important; }
+.movies-page{ display:none; padding: 28px 20px 70px; }
+body.movies-mode .movies-page{ display:block; }
+.movies-wrap{ max-width:920px; margin:0 auto; }
+.movies-soon{
+  display:flex; flex-direction:column; align-items:center; text-align:center; gap:10px;
+  padding: clamp(38px, 8vw, 78px) 26px; border:1px solid var(--line); border-radius: var(--r-lg);
+  background:
+    radial-gradient(700px 220px at 50% -10%, rgba(0,201,122,.18), transparent 70%),
+    var(--surface);
+  box-shadow: 0 18px 46px rgba(0,0,0,.24);
+}
+.movies-soon-ico{
+  width:66px; height:66px; display:grid; place-items:center; border-radius:20px;
+  background: linear-gradient(135deg, var(--sig), var(--sig-2)); color:#fff; font-size:26px;
+  box-shadow: 0 12px 28px -12px rgba(0,201,122,.75); margin-bottom:6px;
+}
+.movies-soon-kicker{
+  font:700 10.5px/1 var(--font-body); letter-spacing:.2em; text-transform:uppercase; color:var(--sig);
+}
+.movies-soon h1{ margin:2px 0 0; font:800 clamp(24px,4vw,36px)/1.08 var(--font-display); letter-spacing:-.02em; }
+.movies-soon p{ margin:0; max-width:520px; color:var(--muted); font-size:13.5px; line-height:1.65; }
+.movies-soon-btn{
+  margin-top:12px; display:inline-flex; align-items:center; gap:8px; padding:11px 22px; border-radius:999px;
+  background: linear-gradient(135deg, var(--sig), var(--sig-2)); color:#fff; font:700 13px var(--font-body);
+  transition: transform .15s ease, box-shadow .15s ease; box-shadow: 0 10px 24px -12px rgba(0,201,122,.8);
+}
+.movies-soon-btn:hover{ transform: translateY(-2px); }
+body.movies-mode .movies-btn.active,
+body.tools-mode .tools-btn.active,
+body.sportz-mode .sportz-btn.active{ border-color:var(--sig); color:var(--sig); background:rgba(0,201,122,.12); }
 
 /* ============================================================
    TOOLS PAGE — My Saved Playlists + M3U Checker
@@ -1944,13 +2001,11 @@ html[data-theme="light"] .auth-card{ box-shadow: 0 34px 90px -34px rgba(15,23,42
 body.sportz-mode .body-wrap,
 body.sportz-mode .live-events-section,
 body.sportz-mode #liveEventsSection,
-body.sportz-mode .site-footer,
-body.sportz-mode .chip-bar-wrap,
-body.sportz-mode .topbar-search{ display:none !important; }
+body.sportz-mode .chip-bar-wrap{ display:none !important; }
 .sportz-page{ display:none; padding:22px 20px 70px; }
 body.sportz-mode .sportz-page{ display:block; }
 .sportz-btn.active{ border-color:var(--sig); color:var(--sig); background:rgba(0,201,122,.12); }
-.sportz-wrap{ max-width:1180px; margin:0 auto; }
+.sportz-wrap{ max-width:1280px; margin:0 auto; }
 
 /* ---- hero ---- */
 .sportz-hero{
@@ -2322,3 +2377,67 @@ body.sportz-mode .sportz-page{ display:block; }
 }
 
 body.sz-playing{ overflow:hidden; }
+
+/* ============================================================
+   SPORTZ PAGE LAYOUT  —  home-style player left, match list right
+   ============================================================ */
+.sportz-body{
+  display:grid; grid-template-columns:minmax(0, 1.55fr) minmax(320px, 1fr);
+  gap:20px; align-items:start;
+}
+.sportz-stage{ position:sticky; top:82px; min-width:0; }
+.sz-stage-stub{
+  position:relative; width:100%; aspect-ratio:16/9; overflow:hidden;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px;
+  background:#000; border:1px solid var(--line); border-radius:var(--r-lg);
+  box-shadow: 0 4px 20px rgba(0,201,122,.1);
+}
+.sz-stage-stub img{ width:150px; max-width:55%; opacity:.85; }
+.sz-stage-stub span{ font-size:12px; color:#475569; letter-spacing:.5px; }
+.sportz-list{ min-width:0; }
+.sportz-list .sportz-filters{ margin-top:0; }
+.sportz-list .sportz-grid{ grid-template-columns:1fr; }
+
+/* Docked player card inside the Sportz page (home player look) */
+.sportz-stage .sz-mini{
+  position:relative; right:auto; bottom:auto; z-index:1;
+  width:100%; opacity:1; transform:none;
+  background: var(--surface, #0b1220);
+  border:1px solid var(--line); border-radius: var(--r-lg);
+  box-shadow: 0 4px 20px rgba(0,201,122,.1);
+  transition: opacity .18s ease;
+}
+.sportz-stage .sz-mini.open{ opacity:1; transform:none; }
+.sportz-stage .sz-mini-stage{ order:1; }
+.sportz-stage .sz-mini-bar{ order:2; padding:9px 11px; gap:8px; border-top:1px solid rgba(255,255,255,.06); }
+.sportz-stage .sz-mini-head{ order:3; padding:11px 13px; gap:9px; border-top:1px solid rgba(255,255,255,.06); }
+.sportz-stage .sz-mini-btn{ width:34px; height:34px; border-radius:9px; }
+.sportz-stage .sz-mini-btn i{ font-size:13px; }
+.sportz-stage .sz-mini-icon{ width:30px; height:30px; border-radius:9px; }
+.sportz-stage .sz-mini-title{ font-size:13px; font-weight:700; }
+.sportz-stage .sz-mini-server{ font-size:11px; }
+.sz-mini-poster{
+  position:absolute; inset:0; z-index:1; background:#000;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
+}
+.sz-mini-poster img{ width:150px; max-width:55%; opacity:.85; }
+.sz-mini-poster span{ color:#475569; font-size:12px; letter-spacing:.5px; }
+.sz-mini.playing .sz-mini-poster{ display:none; }
+
+@media (max-width: 980px){
+  .sportz-body{ grid-template-columns:1fr; }
+  .sportz-stage{ position:static; }
+}
+
+/* Header: the center clock is desktop-only; on phones the header goes compact */
+@media (max-width: 1240px){
+  .only-desktop-label{ display:none; }
+  .topbar-left{ gap:8px; }
+  .topbar-right{ gap:8px; }
+  .server-filter-btn{ padding:8px; }
+}
+@media (max-width: 1050px){
+  .topbar{ grid-template-columns:minmax(0,1fr) auto; }
+  .topbar-clock{ display:none; }
+  .topbar-right{ gap:8px; }
+}
