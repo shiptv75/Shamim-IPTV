@@ -995,6 +995,7 @@ body.movies-mode .movies-page{ display:block; }
   transition: transform .15s ease, box-shadow .15s ease; box-shadow: 0 10px 24px -12px rgba(0,201,122,.8);
 }
 .movies-soon-btn:hover{ transform: translateY(-2px); }
+body:not(.sportz-mode):not(.tools-mode):not(.movies-mode) .live-tv-btn.active,
 body.movies-mode .movies-btn.active,
 body.tools-mode .tools-btn.active,
 body.sportz-mode .sportz-btn.active{ border-color:var(--sig); color:var(--sig); background:rgba(0,201,122,.12); }
@@ -1700,7 +1701,15 @@ html[data-theme="light"] .pg-code{ background:#f7f9fc; color:#1b2733; }
 .live-events-body{
   border:0; padding:0; background:none; min-height:0;
 }
-.live-events-body .row-scroll{ margin:0; padding:2px 2px 6px; gap:12px; }
+.live-events-body .row-scroll{
+  margin:0; padding:2px 2px 8px; gap:12px;
+  scroll-behavior:smooth; -webkit-overflow-scrolling:touch;
+  scrollbar-width:thin; scrollbar-color:var(--sig) transparent;
+}
+.live-events-body .row-scroll::-webkit-scrollbar{ height:6px; }
+.live-events-body .row-scroll::-webkit-scrollbar-thumb{
+  background:rgba(0,201,122,.5); border-radius:999px;
+}
 
 /* card matches .chan-card in the grid, just fixed-width */
 .le-card{
@@ -2007,7 +2016,8 @@ body.sportz-mode #liveEventsSection,
 body.sportz-mode .chip-bar-wrap{ display:none !important; }
 .sportz-page{ display:none; padding:22px 20px 70px; }
 body.sportz-mode .sportz-page{ display:block; }
-.sportz-btn.active{ border-color:var(--sig); color:var(--sig); background:rgba(0,201,122,.12); }
+.sportz-btn.active,
+.live-tv-btn.active{ border-color:var(--sig); color:var(--sig); background:rgba(0,201,122,.12); }
 .sportz-wrap{ max-width:1280px; margin:0 auto; }
 
 /* ---- hero ---- */
