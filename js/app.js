@@ -26,7 +26,10 @@ const SOURCE_NAMES = M3U_SOURCES.map((s) => s.source);
 // adding a channel that later appears in the remote playlist is harmless.
 const BUILTIN_EXTRA_CHANNELS_M3U =
   '#EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/AsimDipto/Logo-box/main/Bangladesh/t-sports-bd.png" group-title="Sports",T Sports\n' +
-  "https://tvsen5.aynaott.com/Tndtrtnudrnurtmu/index.m3u8\n";
+  "https://tvsen5.aynaott.com/Tndtrtnudrnurtmu/index.m3u8\n" +
+  // Obiram TV's 720p HLS worker checks Origin/Referer, so serve it through our
+  // own proxy. The proxy rewrites master -> variant -> segment URLs itself.
+  "https://shamimiptv.pages.dev/api/proxy?url=https%3A%2F%2Fay-obiram.emonsa4.workers.dev%2Ft-sports-hd.m3u8\n";
 
 // Any channel carrying one of these source tags shows up in the "Live Events" bar
 const LIVE_EVENTS_SOURCE_TAGS = new Set([
