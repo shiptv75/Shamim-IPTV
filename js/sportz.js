@@ -847,6 +847,42 @@
     });
     writeJSON(CACHE_KEY, { at: Date.now(), matches: light });
   }
+  window.shamimSportzOpenMatch = function (id) {
+    var match = S.byId.get(String(id));
+    if (!match) return false;
+    if (typeof window.shamimRouter && typeof window.shamimRouter.go === "function") {
+      window.shamimRouter.go("sportz");
+    } else {
+      openPage();
+    }
+    openMatch(match);
+    return true;
+  };
+
+  window.shamimSportzLiveMatches = function () {
+    var seen = {};
+    var out = [];
+    S.matches.forEach(function (m) {
+      if (!m || m.status !== "live") return;
+      var servers = (m.servers || []).filter(function (s) { return s && s.url; });
+      if (!servers.length) return;
+      var name = m.title || [m.team1, m.team2].filter(Boolean).join(" vs ") || "Live match";
+      var dedupeKey = [m.id, name].filter(Boolean).join("|") || m.slug;
+      if (seen[dedupeKey]) return;
+      seen[dedupeKey] = true;
+      out.push({
+        id: "sportz-" + (m.id || m.slug || name),
+        name: name,
+        logo: m.logo1 || m.logo2 || "",
+        group: m.category || m.league || "Sportz",
+        sources: servers.map(function (s) { return s.url; }),
+        sportzMatchId: m.id,
+        sportzSlug: m.slug
+      });
+    });
+    return out;
+  };
+
   function loadMatches(force) {
     if (S.loading) return;
     S.loading = true;
@@ -873,12 +909,18 @@
       S.loaded = true;
       S.loadError = false;
       saveCache();
+      try {
+        if (typeof window.shamimSyncSportzLiveRow === "function") window.shamimSyncSportzLiveRow();
+      } catch (e) {}
       render();
     }).catch(function () {
       S.online = false;
       S.loadError = true;
       if (!S.matches.length) loadCache();
       if (!S.matches.length) S.loaded = true;
+      try {
+        if (typeof window.shamimSyncSportzLiveRow === "function") window.shamimSyncSportzLiveRow();
+      } catch (e) {}
       render();
     }).finally(function () {
       clearTimeout(timer);
@@ -2423,6 +2465,9 @@
     if (!$("sportzPage")) return;
     loadFavs();
     loadCache();
+    try {
+      if (typeof window.shamimSyncSportzLiveRow === "function") window.shamimSyncSportzLiveRow();
+    } catch (e) {}
     bind();
     render();
     S.pendingSlug = readDeepLink();
