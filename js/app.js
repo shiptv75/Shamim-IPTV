@@ -2713,11 +2713,10 @@ function renderUpdatesTicker() {
   syncLiveEventsVisibility();
 }
 
-// ---------- Live Events row (Sportz live matches + other live links) ----------
-// The row is a static, hand-scrollable strip. It combines the live matches
-// from Sportz with the live links coming from the other playlists.
-// app.js loads first, so sportz.js calls this hook when its feed is ready.
-window.shamimSyncSportzLiveRow = function () {};
+// ---------- Live Events row ----------
+// app-live-events.js owns every homepage row, including #liveEventsRow. When
+// playlist statuses change, ask that module to refresh the row instead of
+// writing into it here (two writers would fight over the same DOM).
 function syncLiveEventsVisibility() {
   const section = $("#liveEventsSection");
   const row = $("#liveEventsRow");
@@ -2728,63 +2727,15 @@ function syncLiveEventsVisibility() {
   section.classList.toggle("hidden", !hasCards && !hasTicker);
 }
 
-function sportzLiveChannels() {
-  try {
-    return typeof window.shamimSportzLiveMatches === "function" ? (window.shamimSportzLiveMatches() || []) : [];
-  } catch { return []; }
-}
-
-function makeLiveEventCard(chan, opts) {
-  const settings = opts || {};
-  const card = document.createElement("div");
-  card.className = "le-card";
-  const initials = String(chan.name || "?").slice(0, 2).toUpperCase();
-  const logoHtml = chan.logo
-    ? `<img src="${chan.logo}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='<div class=&quot;chan-logo-fallback&quot;>${initials}</div>'">`
-    : `<div class="chan-logo-fallback">${initials}</div>`;
-  card.innerHTML = `
-    <div class="le-logo"><span class="le-badge">LIVE</span>${logoHtml}</div>
-    <div class="le-name"></div>
-    <div class="le-group"></div>
-  `;
-  card.querySelector(".le-name").textContent = chan.name || "";
-  card.querySelector(".le-group").textContent = chan.group || "";
-  card.addEventListener("click", () => {
-    if (settings.sportzMatchId && typeof window.shamimSportzOpenMatch === "function") {
-      window.shamimSportzOpenMatch(settings.sportzMatchId);
-      return;
-    }
-    openPlayer(chan);
-  });
-  return card;
-}
-
 function renderLiveEventsRow() {
-  const section = $("#liveEventsSection");
-  const row = $("#liveEventsRow");
-  if (!section || !row) return;
-
-  section.classList.remove("hidden");
-  row.classList.remove("le-autoscroll");
-
-  const sportz = sportzLiveChannels();
-  const others = CHANNELS.filter(
-    (c) => c.sourceTags && [...c.sourceTags].some((t) => LIVE_EVENTS_SOURCE_TAGS.has(t)) && c.liveStatus === "on"
-  );
-  const list = sportz.concat(others);
-
-  row.innerHTML = "";
-  const countEl = $("#leCount");
-  if (countEl) countEl.textContent = list.length ? String(list.length) : "";
-
-  sportz.forEach((chan) => row.appendChild(makeLiveEventCard(chan, {
-    sportzMatchId: chan.sportzMatchId
-  })));
-  others.forEach((chan) => row.appendChild(makeLiveEventCard(chan)));
-
-  syncLiveEventsVisibility();
+  if (typeof window.shamimRefreshLiveEventsSection === "function") {
+    try { window.shamimRefreshLiveEventsSection(); } catch {}
+  } else {
+    syncLiveEventsVisibility();
+  }
 }
 
+// sportz.js calls this when its live-match feed becomes available.
 window.shamimSyncSportzLiveRow = renderLiveEventsRow;
 
 // =====================================================================
