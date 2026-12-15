@@ -2713,9 +2713,11 @@ function renderUpdatesTicker() {
   syncLiveEventsVisibility();
 }
 
-// ---------- Live Events row (SonyLiv / FanCode-BD / Tapmad-Events) ----------
-// Hide the whole section when there is nothing live and no ticker to show,
-// instead of leaving an empty framed block on the page.
+// ---------- Live Events row (Sportz live matches + other live links) ----------
+// The row is a static, hand-scrollable strip. It combines the live matches
+// from Sportz with the live links coming from the other playlists.
+// app.js loads first, so sportz.js calls this hook when its feed is ready.
+window.shamimSyncSportzLiveRow = function () {};
 function syncLiveEventsVisibility() {
   const section = $("#liveEventsSection");
   const row = $("#liveEventsRow");
@@ -2725,85 +2727,65 @@ function syncLiveEventsVisibility() {
   const hasTicker = !!(ticker && !ticker.classList.contains("hidden") && ticker.querySelector(".updates-ticker-item"));
   section.classList.toggle("hidden", !hasCards && !hasTicker);
 }
-let _liveEventsAutoScrollTimer = null;
+
+function sportzLiveChannels() {
+  try {
+    return typeof window.shamimSportzLiveMatches === "function" ? (window.shamimSportzLiveMatches() || []) : [];
+  } catch { return []; }
+}
+
+function makeLiveEventCard(chan, opts) {
+  const settings = opts || {};
+  const card = document.createElement("div");
+  card.className = "le-card";
+  const initials = String(chan.name || "?").slice(0, 2).toUpperCase();
+  const logoHtml = chan.logo
+    ? `<img src="${chan.logo}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='<div class=&quot;chan-logo-fallback&quot;>${initials}</div>'">`
+    : `<div class="chan-logo-fallback">${initials}</div>`;
+  card.innerHTML = `
+    <div class="le-logo"><span class="le-badge">LIVE</span>${logoHtml}</div>
+    <div class="le-name"></div>
+    <div class="le-group"></div>
+  `;
+  card.querySelector(".le-name").textContent = chan.name || "";
+  card.querySelector(".le-group").textContent = chan.group || "";
+  card.addEventListener("click", () => {
+    if (settings.sportzMatchId && typeof window.shamimSportzOpenMatch === "function") {
+      window.shamimSportzOpenMatch(settings.sportzMatchId);
+      return;
+    }
+    openPlayer(chan);
+  });
+  return card;
+}
 
 function renderLiveEventsRow() {
   const section = $("#liveEventsSection");
   const row = $("#liveEventsRow");
   if (!section || !row) return;
 
-  // The section itself never hides — it always stays in the same place on
-  // the page, even if none of its sources loaded or every channel in it is
-  // currently off. Only the row's contents depend on live status.
   section.classList.remove("hidden");
+  row.classList.remove("le-autoscroll");
 
-  const list = CHANNELS.filter(
+  const sportz = sportzLiveChannels();
+  const others = CHANNELS.filter(
     (c) => c.sourceTags && [...c.sourceTags].some((t) => LIVE_EVENTS_SOURCE_TAGS.has(t)) && c.liveStatus === "on"
   );
+  const list = sportz.concat(others);
 
   row.innerHTML = "";
-
   const countEl = $("#leCount");
   if (countEl) countEl.textContent = list.length ? String(list.length) : "";
 
-  if (!list.length) {
-    stopLiveEventsAutoScroll();
-    syncLiveEventsVisibility();
-    return; // nothing live right now — the section hides itself
-  }
+  sportz.forEach((chan) => row.appendChild(makeLiveEventCard(chan, {
+    sportzMatchId: chan.sportzMatchId
+  })));
+  others.forEach((chan) => row.appendChild(makeLiveEventCard(chan)));
 
-  list.forEach((chan) => {
-    const card = document.createElement("div");
-    card.className = "le-card";
-    const initials = chan.name.slice(0, 2).toUpperCase();
-    const logoHtml = chan.logo
-      ? `<img src="${chan.logo}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='<div class=&quot;chan-logo-fallback&quot;>${initials}</div>'">`
-      : `<div class="chan-logo-fallback">${initials}</div>`;
-    card.innerHTML = `
-      <div class="le-logo"><span class="le-badge">LIVE</span>${logoHtml}</div>
-      <div class="le-name">${chan.name}</div>
-      <div class="le-group">${chan.group}</div>
-    `;
-    card.addEventListener("click", () => openPlayer(chan));
-    row.appendChild(card);
-  });
-
-  if (list.length > 1) {
-    startLiveEventsAutoScroll(row);
-  } else {
-    stopLiveEventsAutoScroll();
-  }
   syncLiveEventsVisibility();
 }
 
-function startLiveEventsAutoScroll(row) {
-  stopLiveEventsAutoScroll();
-
-  let paused = false;
-  row.addEventListener("mouseenter", () => (paused = true));
-  row.addEventListener("mouseleave", () => (paused = false));
-  row.addEventListener("touchstart", () => (paused = true), { passive: true });
-  row.addEventListener("touchend", () => setTimeout(() => (paused = false), 2000), { passive: true });
-
-  _liveEventsAutoScrollTimer = setInterval(() => {
-    if (paused) return;
-    const maxScroll = row.scrollWidth - row.clientWidth;
-    if (maxScroll <= 0) return;
-
-    if (row.scrollLeft >= maxScroll - 2) {
-      row.scrollTo({ left: 0, behavior: "smooth" });
-    } else {
-      row.scrollBy({ left: 160, behavior: "smooth" });
-    }
-  }, 3000);
-}
-
-function stopLiveEventsAutoScroll() {
-  if (_liveEventsAutoScrollTimer) {
-    clearInterval(_liveEventsAutoScrollTimer);
-    _liveEventsAutoScrollTimer = null;
-  }
-}
+window.shamimSyncSportzLiveRow = renderLiveEventsRow;
 
 // =====================================================================
 // PAGE ROUTER  —  /  ,  /Sportz  ,  /Tools  ,  /Movies
@@ -2842,7 +2824,7 @@ function applyRoute(page) {
   }
   if (next !== "tools") { try { closeToolsPage(); } catch {} }
 
-  [["sportzBtn", "sportz"], ["toolsBtn", "tools"], ["moviesBtn", "movies"]].forEach(([id, p]) => {
+  [["liveTvBtn", "home"], ["sportzBtn", "sportz"], ["toolsBtn", "tools"], ["moviesBtn", "movies"]].forEach(([id, p]) => {
     const el = document.getElementById(id);
     if (!el) return;
     const on = p === next;
@@ -2889,6 +2871,7 @@ function setupRouter() {
     });
   };
   on("homeBtn", "home");
+  on("liveTvBtn", "home");
   on("sportzBtn", "sportz");
   on("toolsBtn", "tools");
   on("moviesBtn", "movies");
