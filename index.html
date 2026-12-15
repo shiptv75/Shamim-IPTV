@@ -130,6 +130,11 @@
             <div class="cv-float-chlist-body" id="cv-float-chlist-body"></div>
           </div>
 
+          <!-- Settings button pinned to the player's top-right corner -->
+          <div class="cv-topright-overlay">
+            <button class="cv-topright-btn cv-btn-settings" id="cv-settings-btn" type="button" onclick="cvToggleSettings(event)" title="Settings" aria-label="Settings" aria-expanded="false"><i class="fa-solid fa-gear"></i></button>
+          </div>
+
           <!-- Settings menu: channel list, servers, quality, screenshot, PiP -->
           <div class="cv-settings-menu" id="cv-settings-menu">
             <div class="cv-settings-head"><i class="fa-solid fa-gear"></i> Settings</div>
@@ -176,9 +181,6 @@
                 </div>
               </div>
               <div class="cv-ctrl-side cv-ctrl-right">
-                <button class="cv-btn cv-btn-tools" id="cv-rotate-btn" onclick="cvToggleRotation()" title="Rotate / Orientation"><i class="fa-solid fa-rotate-right"></i></button>
-                <button class="cv-btn cv-btn-tools" id="cv-fit-btn" onclick="cvToggleFit()" title="Aspect / Screen fit"><i class="fa-solid fa-crop-simple"></i></button>
-                <button class="cv-btn cv-btn-settings" id="cv-settings-btn" onclick="cvToggleSettings(event)" title="Settings" aria-label="Settings" aria-expanded="false"><i class="fa-solid fa-gear"></i></button>
                 <button class="cv-btn cv-btn-fs" onclick="cvToggleFullscreen()" title="Fullscreen (F)"><i class="fa-solid fa-expand" id="cv-fs-icon"></i></button>
               </div>
             </div>
