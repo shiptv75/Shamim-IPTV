@@ -2385,37 +2385,78 @@ body.sz-playing{ overflow:hidden; }
   display:grid; grid-template-columns:minmax(0, 1.55fr) minmax(320px, 1fr);
   gap:20px; align-items:start;
 }
-.sportz-stage{ position:sticky; top:82px; min-width:0; }
+.sportz-stage{ position:sticky; top:82px; min-width:0; scroll-margin-top:86px; }
 .sz-stage-stub{
-  position:relative; width:100%; aspect-ratio:16/9; overflow:hidden;
-  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px;
-  background:#000; border:1px solid var(--line); border-radius:var(--r-lg);
+  width:100%; overflow:hidden; display:flex; flex-direction:column;
+  background: var(--cv-surface); border:1px solid var(--cv-border); border-radius: var(--r-lg);
   box-shadow: 0 4px 20px rgba(0,201,122,.1);
 }
-.sz-stage-stub img{ width:150px; max-width:55%; opacity:.85; }
-.sz-stage-stub span{ font-size:12px; color:#475569; letter-spacing:.5px; }
+.sz-stage-stub-frame{
+  position:relative; width:100%; aspect-ratio:16/9; background:#000;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px;
+}
+.sz-stage-stub-frame img{ width:150px; max-width:55%; opacity:.85; }
+.sz-stage-stub-frame span{ font-size:12px; color:#475569; letter-spacing:.5px; }
+.sz-stage-stub-meta .dp-meta-channel-logo i{ font-size:22px; color:var(--cv-primary); }
 .sportz-list{ min-width:0; }
 .sportz-list .sportz-filters{ margin-top:0; }
 .sportz-list .sportz-grid{ grid-template-columns:1fr; }
 
-/* Docked player card inside the Sportz page (home player look) */
+/* Docked player card inside the Sportz page — same shell, controls and
+   meta-info block as the Home page player. */
 .sportz-stage .sz-mini{
-  position:relative; right:auto; bottom:auto; z-index:1;
-  width:100%; opacity:1; transform:none;
-  background: var(--surface, #0b1220);
-  border:1px solid var(--line); border-radius: var(--r-lg);
-  box-shadow: 0 4px 20px rgba(0,201,122,.1);
+  position:relative; right:auto; bottom:auto; inset:auto; z-index:1;
+  width:100%; max-width:none; opacity:1; transform:none;
   transition: opacity .18s ease;
 }
 .sportz-stage .sz-mini.open{ opacity:1; transform:none; }
-.sportz-stage .sz-mini-stage{ order:1; }
-.sportz-stage .sz-mini-bar{ order:2; padding:9px 11px; gap:8px; border-top:1px solid rgba(255,255,255,.06); }
-.sportz-stage .sz-mini-head{ order:3; padding:11px 13px; gap:9px; border-top:1px solid rgba(255,255,255,.06); }
-.sportz-stage .sz-mini-btn{ width:34px; height:34px; border-radius:9px; }
-.sportz-stage .sz-mini-btn i{ font-size:13px; }
-.sportz-stage .sz-mini-icon{ width:30px; height:30px; border-radius:9px; }
-.sportz-stage .sz-mini-title{ font-size:13px; font-weight:700; }
-.sportz-stage .sz-mini-server{ font-size:11px; }
+.sz-mini-meta{ flex:0 0 auto; }
+.sz-mini-meta-actions{ margin-left:auto; flex:0 0 auto; display:flex; align-items:center; gap:8px; }
+.sz-multi-btn{
+  display:inline-flex; align-items:center; justify-content:center; gap:7px; height:36px; padding:0 14px;
+  border:1px solid rgba(0,201,122,.42); border-radius:999px;
+  background:rgba(0,201,122,.14); color:#7dffd2;
+  font:700 11.5px var(--font-body); cursor:pointer; white-space:nowrap;
+  transition: all .18s ease;
+}
+.sz-multi-btn:hover{ background:rgba(0,201,122,.28); border-color:var(--cv-primary); color:#fff; }
+.sz-multi-btn i{ font-size:12.5px; }
+
+/* Home-style overlay controls inside the video frame */
+.sz-mini-controls{ padding:28px 12px 10px; }
+.sz-mini-controls-row{ display:flex; align-items:center; gap:6px; min-width:0; }
+.sz-mini-controls-row .cv-btn{ width:34px; height:34px; padding:0; font-size:13px; }
+.sz-mini-controls-row .cv-btn:hover{ transform:none; }
+#szMiniPlay{ color:#00d984; border-color:rgba(0,201,122,.3); background:rgba(56,189,248,.12); }
+#szMiniPlay:hover{ color:#fff; background:rgba(0,201,122,.3); border-color:#00d984; }
+#szMiniMute{ color:#4ade80; border-color:rgba(74,222,128,.25); background:rgba(74,222,128,.08); }
+#szMiniMulti{ color:#a78bfa; border-color:rgba(167,139,250,.25); background:rgba(167,139,250,.08); }
+#szMiniFull{ color:#fb923c; border-color:rgba(251,146,60,.25); background:rgba(251,146,60,.08); }
+.sz-mini-ctrl-spacer{ flex:1; }
+.sz-mini-server{
+  min-width:0; flex:1; color:rgba(255,255,255,.8); font:600 11px var(--font-body);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.sz-mini-x{
+  position:absolute; top:10px; right:10px; z-index:12;
+  width:34px; height:34px; display:grid; place-items:center;
+  border-radius:9px; border:1px solid rgba(255,255,255,.18);
+  background:rgba(10,20,40,.72); color:#e2e8f0; cursor:pointer;
+  backdrop-filter:blur(6px); transition: all .18s ease;
+}
+.sz-mini-x:hover{ background:rgba(239,68,68,.65); border-color:rgba(239,68,68,.8); color:#fff; }
+.sportz-stage .sz-mini-unmute{ bottom:64px; }
+.sz-mini-sources{
+  display:flex; align-items:center; gap:10px; padding:10px 16px 12px;
+  border-top:1px solid var(--cv-border); background:rgba(255,255,255,.015);
+}
+.sz-mini-sources-label{
+  flex:0 0 auto; display:inline-flex; align-items:center; gap:6px;
+  font:700 9.5px var(--font-body); letter-spacing:.7px; text-transform:uppercase;
+  color:var(--cv-text-sub);
+}
+.sz-mini-sources-label i{ color:var(--cv-primary); }
+.sz-mini-server-chips{ flex:1; min-width:0; }
 .sz-mini-poster{
   position:absolute; inset:0; z-index:1; background:#000;
   display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
@@ -2424,12 +2465,42 @@ body.sz-playing{ overflow:hidden; }
 .sz-mini-poster span{ color:#475569; font-size:12px; letter-spacing:.5px; }
 .sz-mini.playing .sz-mini-poster{ display:none; }
 
+@media (max-width: 620px){
+  .sz-mini-meta.dp-player-meta-info-block{ padding:12px 13px; gap:11px; }
+  .sz-mini-meta .dp-meta-channel-logo{ width:44px; height:44px; border-radius:10px; }
+  .sz-mini-meta .dp-meta-channel-name{ font-size:14.5px; }
+  .sz-mini-meta .dp-meta-status-text{ font-size:10.5px; }
+  .sz-mini-meta-actions .sz-multi-btn{ padding:0 11px; height:34px; }
+  .sz-mini-meta-actions .sz-multi-btn span{ display:none; }
+  .sz-stage-stub-meta{ padding:12px 13px; gap:11px; }
+  .sz-stage-stub-meta .dp-meta-channel-logo{ width:44px; height:44px; border-radius:10px; }
+  .sz-stage-stub-meta .dp-meta-channel-name{ font-size:14.5px; }
+  .sz-stage-stub-meta .sz-multi-btn{ padding:0 11px; height:34px; }
+  .sz-stage-stub-meta .sz-multi-btn span{ display:none; }
+  .sz-mini-sources{ padding:8px 12px 10px; gap:8px; }
+  .sz-mini-sources-label{ font-size:9px; }
+}
 @media (max-width: 980px){
   .sportz-body{ grid-template-columns:1fr; }
   .sportz-stage{ position:static; }
 }
 
 /* Header: the center clock is desktop-only; on phones the header goes compact */
+@media (max-width: 1400px){
+  .topbar{ padding:10px 14px; gap:8px; }
+  .topbar-left{ gap:8px; }
+  .topbar-tabs{ gap:6px; }
+  .topbar-right{ gap:8px; }
+  .topbar .server-filter-btn{ padding:6px 8px; font-size:11.5px; gap:4px; }
+  .brand-word{ font-size:13px; letter-spacing:.6px; }
+  .topbar-search{ padding:8px 12px; gap:6px; }
+  .live-clock{ padding:6px 8px; font-size:12px; letter-spacing:.5px; }
+}
+@media (max-width: 1320px){
+  /* Tabs stay icon-only (with tooltips) so the search field keeps a usable
+     width on 1280px laptops while the clock remains exactly centered. */
+  .topbar-tabs .only-desktop-label{ display:none; }
+}
 @media (max-width: 1240px){
   .only-desktop-label{ display:none; }
   .topbar-left{ gap:8px; }
