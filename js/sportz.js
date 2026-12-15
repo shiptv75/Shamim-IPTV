@@ -2472,8 +2472,10 @@
     render();
     S.pendingSlug = readDeepLink();
     maybeOpenPending();
-    /* Deep links open the page (and start loading). The home page itself never
-       downloads the sports feed until Sportz is actually opened. */
+    /* The Home page now shows Sportz's live matches in its Live Events row, so
+       refresh the feed in the background when there is no fresh cache. A deep
+       link still opens the Sportz page and starts the requested match. */
+    if (!S.matches.length || Date.now() - S.lastUpdated > 300000) loadMatches(false);
     if (S.pendingSlug) {
       if (window.shamimRouter && typeof window.shamimRouter.go === "function") window.shamimRouter.go("sportz");
       else openPage();
