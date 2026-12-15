@@ -1297,6 +1297,9 @@ html[data-theme="light"] .chk-badge.dead{ color:#b91c1c; background: rgba(220,38
   box-shadow: 0 18px 40px rgba(0,0,0,.55);
 }
 .cv-settings-menu.open{ display:block; }
+/* The main player opens Settings from the top-right corner, so anchor its
+   menu just below that button instead of the old bottom-bar position. */
+#cv-player-frame .cv-settings-menu{ top:56px; bottom:auto; }
 .cv-settings-head{
   display:flex; align-items:center; gap:8px;
   padding:7px 9px 9px; margin-bottom:4px;
