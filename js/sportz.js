@@ -1322,6 +1322,7 @@
     timer: null,
     stallTimer: null,
     retryTimer: null,
+    ctrlTimer: null,
     playing: false,
     attempts: 0,
     closed: true,
@@ -1341,10 +1342,68 @@
   function updateMiniServerLabel() {
     var el = $("szMiniServer");
     if (!el) return;
-    if (!M.match) { el.textContent = ""; return; }
+    if (!M.match) { el.textContent = ""; renderMiniSources(); return; }
     var server = M.match.servers[M.serverIdx];
     el.textContent = "Server " + (M.serverIdx + 1) + "/" + M.match.servers.length + (server && server.name ? " · " + server.name : "");
     el.title = server ? server.name : "";
+    renderMiniSources();
+  }
+  function miniMetaText(match) {
+    if (!match) return "";
+    return match.league + " · " + match.category + (match.servers.length > 1 ? " · " + match.servers.length + " servers" : "");
+  }
+  function renderMiniMeta() {
+    var title = $("szMiniTitle");
+    var meta = $("szMiniMeta");
+    var logo = $("szMiniLogo");
+    var icon = $("szMiniLogoIcon");
+    if (!M.match) {
+      if (title) title.textContent = "Live match";
+      if (meta) meta.textContent = "Sportz Zone";
+      if (logo) { logo.hidden = true; logo.removeAttribute("src"); }
+      if (icon) icon.style.display = "";
+      return;
+    }
+    if (title) title.textContent = M.match.title;
+    if (meta) meta.textContent = miniMetaText(M.match);
+    var src = "";
+    try { src = logoSrc(M.match.logo1, M.match.team1); } catch (e) {}
+    if (logo && icon && src) {
+      logo.onerror = function () { logo.hidden = true; icon.style.display = ""; };
+      logo.onload = function () { logo.hidden = false; icon.style.display = "none"; };
+      logo.src = src;
+    } else if (logo && icon) {
+      logo.hidden = true; icon.style.display = "";
+    }
+  }
+  function renderMiniSources() {
+    var box = $("szMiniSources");
+    if (!box) return;
+    if (!M.match || !M.match.servers.length) { box.innerHTML = ""; return; }
+    box.innerHTML = M.match.servers.map(function (s, i) {
+      return '<button type="button" class="sz-srv-chip' + (i === M.serverIdx ? " active" : "") + '" data-sz-msrc="' + i + '" title="' + esc(s.name) + '">' +
+        esc(s.name) + " <small>" + (i + 1) + "</small></button>";
+    }).join("");
+    var active = box.querySelector(".sz-srv-chip.active");
+    if (active) {
+      try {
+        box.scrollLeft = Math.max(0, active.offsetLeft - (box.clientWidth - active.offsetWidth) / 2);
+      } catch (e) {}
+    }
+  }
+  function showMiniControls(autoHide) {
+    var stage = $("szMiniStage");
+    if (!stage) return;
+    stage.classList.add("controls-visible");
+    clearTimeout(M.ctrlTimer);
+    if (autoHide === false) return;
+    M.ctrlTimer = setTimeout(function () {
+      if (!M.match) return;
+      var v = miniVideo();
+      if (v && v.paused) return;
+      var st = $("szMiniStage");
+      if (st) st.classList.remove("controls-visible");
+    }, 3200);
   }
   function openMini(match, serverIndex) {
     if (!match) return;
@@ -1366,14 +1425,29 @@
     var stub = $("szStageStub");
     if (stub) stub.classList.add("hidden");
     requestAnimationFrame(function () { mini.classList.add("open"); });
+    var stageCard = $("szStageCard");
+    if (stageCard) {
+      var cr = stageCard.getBoundingClientRect();
+      if (cr.top < 40 || cr.bottom <= 40) {
+        var topbar = document.querySelector(".topbar");
+        var headerH = topbar ? topbar.getBoundingClientRect().height : 70;
+        var scroller = document.body;
+        var base = scroller.scrollTop || document.documentElement.scrollTop || window.scrollY || 0;
+        var target = Math.max(0, cr.top + base - headerH - 12);
+        try { scroller.scrollTo({ top: target, behavior: "auto" }); } catch (e) { scroller.scrollTop = target; }
+      }
+    }
     var title = $("szMiniTitle");
     if (title) title.textContent = match.title;
+    renderMiniMeta();
     updateMiniServerLabel();
+    showMiniControls();
     setMiniSpin("Checking servers…");
     pauseSitePlayers();
     prepareServers(match).then(function () {
       if (M.token !== token || M.closed) return;
       var idx = Math.max(0, Math.min(match.servers.length - 1, M.serverIdx));
+      updateMiniServerLabel();
       loadMiniStream(idx);
     });
   }
@@ -1389,6 +1463,7 @@
     M.playing = false;
     setMiniSpin("Connecting…");
     updateMiniServerLabel();
+    showMiniControls();
     var server = servers[M.serverIdx];
     var url = forceProxy ? proxyStreamUrl(server.url) : serverPlayUrl(server);
     if (!url) { setMiniStatus('<i class="fa-solid fa-triangle-exclamation"></i><span>This mirror needs HTTPS</span>'); miniFail("This mirror needs HTTPS", true); return; }
@@ -1504,6 +1579,7 @@
     setMiniStatus("");
     var play = $("szMiniPlay");
     if (play) play.innerHTML = '<i class="fa-solid fa-pause"></i>';
+    showMiniControls();
     var server = M.match.servers[M.serverIdx];
     if (server) rememberServer(M.match, server);
     var unmute = $("szMiniUnmute");
@@ -1562,6 +1638,7 @@
   function closeMini() {
     if ($("szMini") && $("szMini").classList.contains("hidden")) return;    M.closed = true;
     M.token = {};
+    clearTimeout(M.ctrlTimer);
     destroyMiniPlayer();
     M.match = null;
     M.attempts = 0;
@@ -1578,8 +1655,21 @@
   function expandMini() {
     if (!M.match) return;
     var match = M.match;
+    var serverIdx = M.serverIdx;
     closeMini();
-    openMatch(match, 0);
+    openMatch(match, serverIdx);
+  }
+  function openMultiFromPlayer() {
+    if (M.match) { expandMini(); return; }
+    if (document.body.classList.contains("sz-playing")) { openPicker(); return; }
+    closeMini();
+    closeSlots();
+    showOverlay();
+    var name = $("szMatchName");
+    var meta = $("szMatchMeta");
+    if (name) name.textContent = "Multi-screen";
+    if (meta) meta.textContent = "Pick matches to watch — up to 4 at once";
+    openPicker();
   }
   function miniNextServer() {
     if (!M.match) return;
@@ -1589,6 +1679,7 @@
   function toggleMiniPlay() {
     var v = miniVideo();
     if (!v || !M.match) return;
+    showMiniControls(v.paused ? false : true);
     if (v.paused) {
       var p = v.play();
       if (p && p.catch) p.catch(function () {});
@@ -1652,6 +1743,28 @@
     if (next) next.addEventListener("click", miniNextServer);
     var full = $("szMiniFull");
     if (full) full.addEventListener("click", miniFullscreen);
+    var multi = $("szMiniMulti");
+    if (multi) multi.addEventListener("click", expandMini);
+    var stageMulti = $("szStageMulti");
+    if (stageMulti) stageMulti.addEventListener("click", openMultiFromPlayer);
+    var stage = $("szMiniStage");
+    if (stage && !stage.__szCtrlsBound) {
+      stage.__szCtrlsBound = true;
+      stage.addEventListener("pointermove", function () { showMiniControls(); });
+      stage.addEventListener("pointerdown", function () { showMiniControls(); });
+      stage.addEventListener("mouseleave", function () {
+        var el = miniVideo();
+        if (el && !el.paused) { clearTimeout(M.ctrlTimer); M.ctrlTimer = setTimeout(function () { stage.classList.remove("controls-visible"); }, 900); }
+      });
+    }
+    var sources = $("szMiniSources");
+    if (sources) sources.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-sz-msrc]");
+      if (!b || !M.match) return;
+      M.attempts = 0;
+      loadMiniStream(Number(b.getAttribute("data-sz-msrc")));
+      showMiniControls();
+    });
     var unmute = $("szMiniUnmute");
     if (unmute) unmute.addEventListener("click", function () {
       var el = miniVideo();
@@ -1755,14 +1868,17 @@
   }
   function renderChips() {
     var slot = activeSlot();
-    var chips = $("szServerChips");
     var tag = $("szServerTag");
-    if (!slot || !chips) return;
+    if (!slot) return;
+    /* The multi-screen view deliberately has no source strip over the video:
+       sources live in the docked player card. Only keep the small counter. */
+    if (tag) tag.textContent = "Server " + (slot.serverIdx + 1) + "/" + slot.match.servers.length;
+    var chips = $("szServerChips");
+    if (!chips) return;
     chips.innerHTML = slot.match.servers.map(function (s, i) {
       return '<button type="button" class="sz-srv-chip' + (i === slot.serverIdx ? " active" : "") + '" data-sz-srv="' + i + '" title="' + esc(s.name) + '">' +
         esc(s.name) + " <small>" + (i + 1) + "</small></button>";
     }).join("");
-    if (tag) tag.textContent = "Server " + (slot.serverIdx + 1) + "/" + slot.match.servers.length;
     var active = chips.querySelector(".sz-srv-chip.active");
     if (active) { try { active.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" }); } catch (e) {} }
   }
