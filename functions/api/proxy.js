@@ -66,7 +66,11 @@ const ALLOWED_HOST_SUFFIXES = [
   "92.114.85.87",
   "88.212.15.50",
   "45.184.109.10",
-  "103.205.132.29"
+  "103.205.132.29",
+
+  // Obiram TV HLS. Its worker rejects requests that do not carry Obiram's
+  // own Origin/Referer, so a dedicated header override is applied below.
+  "emonsa4.workers.dev"
 ];
 
 // আপস্ট্রিম খুব ধীর হলে রিকোয়েস্ট আটকে না থাকার জন্য
@@ -79,6 +83,17 @@ const CORS_HEADERS = {
 };
 
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
+
+// Some CDNs check the site that embedded the player, not the proxy itself.
+// Obiram's worker only answers when Origin/Referer match obiramtvlive.pages.dev;
+// try that header shape first for its hosts, then fall back to the generic ones.
+const HOST_HEADER_OVERRIDES = {
+  'ay-obiram.emonsa4.workers.dev': {
+    'User-Agent': USER_AGENT,
+    'Referer': 'https://obiramtvlive.pages.dev/',
+    'Origin': 'https://obiramtvlive.pages.dev'
+  }
+};
 
 function isAllowedTarget(rawUrl) {
   try {
@@ -196,11 +211,14 @@ export async function onRequest(context) {
     // set when the request comes from Cloudflare. Try a few header shapes and
     // keep the first response that is not a 403.
     const rangeHeader = request.headers.get('Range');
-    const headerSets = [
+    const headerSets = [];
+    const override = HOST_HEADER_OVERRIDES[target.hostname.toLowerCase()];
+    if (override) headerSets.push(override);
+    headerSets.push(
       { 'User-Agent': USER_AGENT, 'Referer': targetOrigin + '/', 'Origin': targetOrigin },
       { 'User-Agent': USER_AGENT, 'Referer': 'https://www.sonyliv.com/' },
       { 'Referer': targetOrigin + '/' }
-    ];
+    );
 
     let response = null;
     for (const headers of headerSets) {
