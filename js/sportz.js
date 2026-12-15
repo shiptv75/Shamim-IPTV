@@ -1705,6 +1705,16 @@
     var stage = $("szMiniStage");
     var v = miniVideo();
     if (!stage) return;
+    var isFs = false;
+    try { isFs = typeof fsElement === "function" && !!fsElement(); } catch (e) {}
+    if (isFs) {
+      /* Same toggle as the Home player: a second press leaves fullscreen. */
+      try {
+        if (typeof fsExit === "function") fsExit();
+        else if (document.exitFullscreen) document.exitFullscreen();
+      } catch (e) {}
+      return;
+    }
     if (typeof fsRequest === "function") fsRequest(stage, v);
     else if (stage.requestFullscreen) stage.requestFullscreen().catch(function () {});
   }
@@ -2358,10 +2368,13 @@
   }
   function syncFsIcon() {
     var icon = $("szFs");
-    if (!icon) return;
     var fs = false;
     try { fs = typeof fsElement === "function" && !!fsElement(); } catch (e) {}
-    icon.innerHTML = '<i class="fa-solid ' + (fs ? "fa-compress" : "fa-expand") + '"></i>';
+    if (icon) icon.innerHTML = '<i class="fa-solid ' + (fs ? "fa-compress" : "fa-expand") + '"></i>';
+    var miniIcon = $("szMiniFsIcon");
+    if (miniIcon) miniIcon.className = "fa-solid " + (fs ? "fa-compress" : "fa-expand");
+    var miniFull = $("szMiniFull");
+    if (miniFull) miniFull.title = fs ? "Exit fullscreen" : "Fullscreen";
     if (fs) { var rotate = $("szRotate"); if (rotate) rotate.classList.add("hidden"); }
     setTimeout(showUi, 30);
   }
