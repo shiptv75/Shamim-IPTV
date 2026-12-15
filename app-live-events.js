@@ -410,8 +410,34 @@
     return channels;
   }
 
+  // Live matches from the Sportz feed are first-class Live Events cards. They
+  // carry their match id so a click opens the docked Sportz player instead of
+  // the ordinary channel player.
+  function sportzLiveChannels() {
+    if (typeof window.shamimSportzLiveMatches !== "function") return [];
+    var out = [];
+    try {
+      (window.shamimSportzLiveMatches() || []).forEach(function (item) {
+        if (!item || !item.name || !item.sources || !item.sources.length) return;
+        var ch = makeChannel({
+          id: item.id || ("sportz-" + (item.sportzMatchId || item.name)),
+          name: item.name,
+          logo: item.logo || "",
+          group: item.group || "Sportz",
+          sources: item.sources,
+          sourceTags: ["Sportz"]
+        }, true);
+        ch.liveStatus = "on";
+        ch.sportzMatchId = item.sportzMatchId;
+        ch.sportzSlug = item.sportzSlug;
+        out.push(ch);
+      });
+    } catch (error) {}
+    return out;
+  }
+
   function liveChannels() {
-    var result = [];
+    var result = sportzLiveChannels();
     LIVE_DEFS.forEach(function (definition) {
       (loaded.get(definition.name) || []).forEach(function (channel) {
         if (!result.some(function (existing) { return existing.id === channel.id; })) result.push(channel);
@@ -479,6 +505,8 @@
   function startGlobalScroll() {
     setInterval(function () {
       sections.forEach(function (section) {
+        // Live Events stays still; only the playlist rows scroll on their own.
+        if (section.key === LIVE_KEY) return;
         var row = section.row;
         if (!row || !row.children.length || scrollPaused.get(row)) return;
         var limit = row.scrollWidth - row.clientWidth;
@@ -528,6 +556,10 @@
       '<div class="le-name">' + esc(channel.name) + "</div>" +
       '<div class="le-group">' + esc(channel.group || "Others") + "</div>";
     card.addEventListener("click", function () {
+      if (channel.sportzMatchId && typeof window.shamimSportzOpenMatch === "function") {
+        window.shamimSportzOpenMatch(channel.sportzMatchId);
+        return;
+      }
       if (channel.liveStatus === "off") {
         // A cached OFF is only a snapshot. Tapping the card forces a fresh
         // proof instead of leaving a recovered live event hidden for minutes.
@@ -986,6 +1018,11 @@
     };
     sections = [liveSection];
     setupSectionSearch(liveSection);
+    // app.js and sportz.js call this after playlist/status changes so the
+    // Live Events row stays in sync without duplicating its renderer.
+    window.shamimRefreshLiveEventsSection = function () {
+      refreshSection(liveSection);
+    };
 
     var anchor = liveElement;
     if (typeof ADMIN_PLAYLISTS !== "undefined" && Array.isArray(ADMIN_PLAYLISTS)) {
