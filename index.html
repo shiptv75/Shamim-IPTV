@@ -579,11 +579,25 @@
         <!-- Left: home-style player card (opens when a match is watched) -->
         <div class="sportz-stage" id="szStageCard">
           <div class="sz-stage-stub" id="szStageStub">
-            <img alt="Shamim IPTV" src="https://i.ibb.co.com/Q3VL4K53/file-00000000c92082099fe48b638272072c.png">
-            <span>Select a Match to Watch</span>
+            <div class="sz-stage-stub-frame">
+              <img alt="Shamim IPTV" src="https://i.ibb.co.com/Q3VL4K53/file-00000000c92082099fe48b638272072c.png">
+              <span>Select a Match to Watch</span>
+            </div>
+            <div class="dp-player-meta-info-block sz-stage-stub-meta">
+              <div class="dp-meta-channel-logo"><i class="fa-solid fa-baseball-bat-ball"></i></div>
+              <div class="dp-meta-text-details">
+                <h3 class="dp-meta-channel-name">Select a Match to Stream</h3>
+                <p class="dp-meta-status-text">Sportz Engine: Ready</p>
+              </div>
+              <div class="sz-mini-meta-actions">
+                <button id="szStageMulti" class="sz-multi-btn" type="button" title="Open multi-screen">
+                  <i class="fa-solid fa-table-cells-large"></i><span>Multi-screen</span>
+                </button>
+              </div>
+            </div>
           </div>
-          <div id="szMini" class="sz-mini hidden" aria-hidden="true">
-            <div id="szMiniStage" class="sz-mini-stage">
+          <div id="szMini" class="sz-mini cv-shell hidden" aria-hidden="true">
+            <div id="szMiniStage" class="sz-mini-stage dp-player-aspect-frame">
               <video id="szMiniVideo" playsinline></video>
               <div id="szMiniPoster" class="sz-mini-poster">
                 <img alt="Shamim IPTV" src="https://i.ibb.co.com/Q3VL4K53/file-00000000c92082099fe48b638272072c.png">
@@ -591,21 +605,37 @@
               </div>
               <div id="szMiniStatus" class="sz-mini-status"><span class="sz-spin"></span><span>Connecting…</span></div>
               <button id="szMiniUnmute" class="sz-mini-unmute hidden" type="button"><i class="fa-solid fa-volume-xmark"></i> Tap for sound</button>
-            </div>
-            <div class="sz-mini-head">
-              <span class="sz-mini-dot"></span>
-              <span id="szMiniTitle" class="sz-mini-title">Live match</span>
-              <div class="sz-mini-head-actions">
-                <button id="szMiniExpand" class="sz-mini-icon" type="button" title="Open multi-screen"><i class="fa-solid fa-table-cells-large"></i></button>
-                <button id="szMiniClose" class="sz-mini-icon" type="button" title="Close player"><i class="fa-solid fa-xmark"></i></button>
+              <button id="szMiniClose" class="sz-mini-x" type="button" title="Close player" aria-label="Close player"><i class="fa-solid fa-xmark"></i></button>
+              <div id="szMiniControls" class="cv-controls sz-mini-controls">
+                <div class="sz-mini-controls-row">
+                  <button id="szMiniPlay" class="cv-btn" type="button" title="Play / Pause"><i class="fa-solid fa-pause"></i></button>
+                  <button id="szMiniMute" class="cv-btn" type="button" title="Mute"><i class="fa-solid fa-volume-high"></i></button>
+                  <span id="szMiniServer" class="sz-mini-server">Server 1</span>
+                  <span class="sz-mini-ctrl-spacer"></span>
+                  <button id="szMiniNext" class="cv-btn" type="button" title="Next server"><i class="fa-solid fa-shuffle"></i></button>
+                  <button id="szMiniMulti" class="cv-btn" type="button" title="Open multi-screen"><i class="fa-solid fa-table-cells-large"></i></button>
+                  <button id="szMiniFull" class="cv-btn" type="button" title="Fullscreen"><i class="fa-solid fa-expand"></i></button>
+                </div>
               </div>
             </div>
-            <div class="sz-mini-bar">
-              <button id="szMiniPlay" class="sz-mini-btn" type="button" title="Play / Pause"><i class="fa-solid fa-pause"></i></button>
-              <button id="szMiniMute" class="sz-mini-btn" type="button" title="Mute"><i class="fa-solid fa-volume-high"></i></button>
-              <span id="szMiniServer" class="sz-mini-server">Server 1</span>
-              <button id="szMiniNext" class="sz-mini-btn" type="button" title="Next server"><i class="fa-solid fa-shuffle"></i></button>
-              <button id="szMiniFull" class="sz-mini-btn" type="button" title="Fullscreen"><i class="fa-solid fa-expand"></i></button>
+            <div class="sz-mini-sources">
+              <span class="sz-mini-sources-label"><i class="fa-solid fa-tower-broadcast"></i> Sources</span>
+              <div id="szMiniSources" class="sz-server-chips sz-mini-server-chips"></div>
+            </div>
+            <div class="dp-player-meta-info-block sz-mini-meta">
+              <div class="dp-meta-channel-logo">
+                <img id="szMiniLogo" alt="" referrerpolicy="no-referrer" hidden>
+                <i id="szMiniLogoIcon" class="fa-solid fa-baseball-bat-ball"></i>
+              </div>
+              <div class="dp-meta-text-details">
+                <h3 class="dp-meta-channel-name" id="szMiniTitle">Live match</h3>
+                <p class="dp-meta-status-text" id="szMiniMeta">Sportz Zone</p>
+              </div>
+              <div class="sz-mini-meta-actions">
+                <button id="szMiniExpand" class="sz-multi-btn" type="button" title="Open multi-screen">
+                  <i class="fa-solid fa-table-cells-large"></i><span>Multi-screen</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -787,7 +817,6 @@
             <span id="szMatchMeta">Sportz</span>
           </div>
         </div>
-        <div class="sz-server-wrap"><div id="szServerChips" class="sz-server-chips"></div></div>
         <div class="sz-top-right">
           <button id="szReload" class="sz-pbtn" type="button" title="Reload stream"><i class="fa-solid fa-rotate-right"></i></button>
           <button id="szAddScreen" class="sz-pbtn" type="button" title="Add match screen"><i class="fa-solid fa-plus"></i></button>
