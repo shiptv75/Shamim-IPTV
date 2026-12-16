@@ -341,22 +341,46 @@ function saveJSON(key, val) {
 }
 
 // =====================================================================
-// ACCOUNTS (client-side, per browser)
-// No backend exists, so login is intentionally local: accounts, favorites
-// and watch history are stored in localStorage. Passwords are never stored
-// in plain text — only a salted SHA-256 hash. Logging in switches favorites
-// and history to that account's own namespace, and unlocks "My Account".
-// =====================================================================
-const AUTH_USERS_KEY = "shamim_accounts_v1";
-const AUTH_SESSION_KEY = "shamim_session_v1";
+// ACCOUNTS (cross-device, server-backed)
+// Accounts are stored in Cloudflare D1 via /api/auth (Pages Function).
+// Passwords are hashed server-side (PBKDF2). The browser keeps only a
+// session token + a local cache of favorites/history for fast UI.
+const AUTH_USERS_KEY = "shamim_accounts_v1"; // legacy local accounts (migration only)
+const AUTH_SESSION_KEY = "shamim_session_v1"; // local cache of current username
+const AUTH_TOKEN_KEY = "shamim_auth_token_v1";
 const AUTH_OPEN_FLAG = "shamim_open_account_v1";
 const AUTH_RECENT_BASE = "shamim_last_watched_v1";
+const AUTH_API = "/api/auth";
 
 let _accountWired = false;
 let _userCacheReady = false;
 let _cachedUser = null;
 
-function authUsers() {
+function authToken() { try { return String(localStorage.getItem(AUTH_TOKEN_KEY) || ""); } catch { return ""; } }
+function setAuthToken(token) { try { if (token) localStorage.setItem(AUTH_TOKEN_KEY, String(token)); else localStorage.removeItem(AUTH_TOKEN_KEY); } catch {} }
+function clearAuthSession() { try { localStorage.removeItem(AUTH_SESSION_KEY); } catch {} setAuthToken(""); _userCacheReady = false; _cachedUser = null; }
+
+async function authApi(action, payload, opts) {
+  const options = opts || {};
+  const headers = { "Content-Type": "application/json" };
+  const token = authToken();
+  if (token) headers.Authorization = "Bearer " + token;
+  const res = await fetch(AUTH_API + "?action=" + encodeURIComponent(action), {
+    method: options.method || "POST",
+    headers,
+    body: options.method === "GET" ? undefined : JSON.stringify(payload || {}),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data || data.ok === false) {
+    const err = new Error((data && data.error) || ("Request failed (" + res.status + ")"));
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
+  return data;
+}
+
+function authUsers() { // legacy local-only (kept for backup import compatibility)
   const list = loadJSON(AUTH_USERS_KEY, []);
   return Array.isArray(list) ? list.filter((u) => u && typeof u.u === "string" && u.u) : [];
 }
@@ -370,8 +394,9 @@ function currentUser() {
   if (_userCacheReady) return _cachedUser;
   _userCacheReady = true;
   const session = loadJSON(AUTH_SESSION_KEY, null);
-  const account = session && session.u ? authFind(session.u) : null;
-  _cachedUser = account ? account.u : null;
+  const token = authToken();
+  _cachedUser = (session && session.u && token) ? String(session.u) : null;
+  if (session && session.u && !token) { try { localStorage.removeItem(AUTH_SESSION_KEY); } catch {} }
   return _cachedUser;
 }
 function authKeyFor(base, username) {
@@ -387,6 +412,7 @@ function recentKey() { return acctKey(AUTH_RECENT_BASE); }
 // signed-in account's favorites and history (guest data when logged out).
 window.favKey = favKey;
 window.recentKey = recentKey;
+window.shamimScheduleAuthSync = scheduleAuthSync;
 
 function authRandomSalt() {
   try {
@@ -479,8 +505,8 @@ function setAuthTab(mode) {
   const sub = document.getElementById("authSub");
   if (sub) {
     sub.textContent = login
-      ? "Log in to unlock your favorites, watch history and more. Accounts stay on this device."
-      : "Create a free account — it stays in this browser only. You can export a backup to use it on another device.";
+      ? "Log in to unlock your favorites, watch history and more on any device."
+      : "Create a free account - use the same account on phone and PC.";
   }
   const loginErr = document.getElementById("authLoginError");
   const regErr = document.getElementById("authRegError");
@@ -490,15 +516,16 @@ function setAuthTab(mode) {
 
 function authComplete(welcome) {
   try { sessionStorage.setItem(AUTH_OPEN_FLAG, "1"); } catch {}
-  toast(welcome ? "Logged in — opening your account…" : "Logged out");
+  toast(welcome ? "Logged in - opening your account..." : "Logged out");
   setTimeout(() => location.reload(), 350);
 }
 
-function onLoginSubmit(event) {
+async function onLoginSubmit(event) {
   event.preventDefault();
   const errorEl = document.getElementById("authLoginError");
   const nameInput = document.getElementById("authLoginUser");
   const passInput = document.getElementById("authLoginPass");
+  const submitBtn = event.submitter || document.querySelector('#authLoginForm button[type="submit"]');
   const name = nameInput ? nameInput.value.trim() : "";
   const pass = passInput ? passInput.value : "";
   if (errorEl) errorEl.textContent = "";
@@ -506,37 +533,33 @@ function onLoginSubmit(event) {
     if (errorEl) errorEl.textContent = "Enter your username and password.";
     return;
   }
-  const account = authFind(name);
-  if (!account) {
-    if (errorEl) errorEl.textContent = "No account found on this device. Accounts are saved per browser — use “Restore account from backup” below if you created it on another device.";
-    return;
+  if (submitBtn) submitBtn.disabled = true;
+  try {
+    const data = await authApi("login", { username: name, password: pass });
+    authApplySession(data);
+    try { sessionStorage.setItem(AUTH_OPEN_FLAG, "1"); } catch {}
+    toast("Logged in - opening your account...");
+    setTimeout(() => location.reload(), 350);
+  } catch (err) {
+    if (errorEl) errorEl.textContent = (err && err.message) ? err.message : "Could not log in. Please try again.";
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
   }
-  authHash(pass, account.salt).then((hash) => {
-    if (hash !== account.hash) {
-      if (errorEl) errorEl.textContent = "Wrong password. Try again.";
-      return;
-    }
-    saveJSON(AUTH_SESSION_KEY, { u: account.u, at: Date.now() });
-    authComplete(true);
-  });
 }
 
-function onRegisterSubmit(event) {
+async function onRegisterSubmit(event) {
   event.preventDefault();
   const errorEl = document.getElementById("authRegError");
   const nameInput = document.getElementById("authRegUser");
   const passInput = document.getElementById("authRegPass");
   const pass2Input = document.getElementById("authRegPass2");
+  const submitBtn = event.submitter || document.querySelector('#authRegisterForm button[type="submit"]');
   const name = nameInput ? nameInput.value.trim() : "";
   const pass = passInput ? passInput.value : "";
   const pass2 = pass2Input ? pass2Input.value : "";
   if (errorEl) errorEl.textContent = "";
   if (!/^[A-Za-z0-9_.-]{3,20}$/.test(name)) {
-    if (errorEl) errorEl.textContent = "Username must be 3–20 letters, numbers, dots, dashes or underscores.";
-    return;
-  }
-  if (authFind(name)) {
-    if (errorEl) errorEl.textContent = "That username is already taken in this browser.";
+    if (errorEl) errorEl.textContent = "Username must be 3-20 letters, numbers, dots, dashes or underscores.";
     return;
   }
   if (pass.length < 6) {
@@ -547,21 +570,59 @@ function onRegisterSubmit(event) {
     if (errorEl) errorEl.textContent = "Passwords do not match.";
     return;
   }
-  const salt = authRandomSalt();
-  authHash(pass, salt).then((hash) => {
-    const list = authUsers();
-    list.push({ u: name, salt, hash, at: Date.now() });
-    authSaveUsers(list);
-    // Bring the guest's existing picks along so logging in doesn't wipe them.
+  if (submitBtn) submitBtn.disabled = true;
+  try {
+    const favorites = loadJSON(LS_FAV, []);
+    const history = loadJSON(AUTH_RECENT_BASE, []);
+    const data = await authApi("register", { username: name, password: pass, favorites, history });
+    authApplySession(data);
+    try { sessionStorage.setItem(AUTH_OPEN_FLAG, "1"); } catch {}
+    toast("Account created - opening your account...");
+    setTimeout(() => location.reload(), 350);
+  } catch (err) {
+    if (errorEl) errorEl.textContent = (err && err.message) ? err.message : "Could not create the account. Please try again.";
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
+  }
+}
+
+function authApplySession(data) {
+  const user = data && data.user && data.user.username ? data.user : null;
+  if (data && data.token) setAuthToken(data.token);
+  if (user) {
+    saveJSON(AUTH_SESSION_KEY, { u: user.username, at: Date.now() });
+    _userCacheReady = true;
+    _cachedUser = user.username;
+    // cache server data locally for fast UI
+    if (Array.isArray(data.favorites)) saveJSON(favKey(), data.favorites);
+    if (Array.isArray(data.history)) saveJSON(recentKey(), data.history);
+  }
+}
+
+let _authSyncTimer = null;
+function scheduleAuthSync() {
+  if (!currentUser() || !authToken()) return;
+  clearTimeout(_authSyncTimer);
+  _authSyncTimer = setTimeout(async () => {
     try {
-      const guestFavs = loadJSON(LS_FAV, []);
-      if (Array.isArray(guestFavs) && guestFavs.length) saveJSON(authKeyFor(LS_FAV, name), guestFavs);
-      const guestHistory = loadJSON(AUTH_RECENT_BASE, []);
-      if (Array.isArray(guestHistory) && guestHistory.length) saveJSON(authKeyFor(AUTH_RECENT_BASE, name), guestHistory);
-    } catch {}
-    saveJSON(AUTH_SESSION_KEY, { u: name, at: Date.now() });
-    authComplete(true);
-  });
+      await authApi("sync", { mode: "replace", favorites: accountFavIds(), history: accountHistory() });
+    } catch (e) {
+      // keep local cache; next change/login will retry
+      console.warn("Account sync failed:", e);
+    }
+  }, 600);
+}
+
+async function refreshAuthSession() {
+  if (!authToken()) return;
+  try {
+    const data = await authApi("me", null, { method: "GET" });
+    if (data && data.user) authApplySession(data);
+  } catch (e) {
+    if (e && (e.status === 401 || e.status === 403)) {
+      clearAuthSession();
+    }
+  }
 }
 
 function accountFavIds() {
@@ -622,7 +683,7 @@ function renderAccountLists() {
   setText("#acctHistCount", String(history.length));
   setText("#acctFavBadge", favIds.length ? String(favIds.length) : "");
   setText("#acctHistBadge", history.length ? String(history.length) : "");
-  setText("#acctLast", history.length ? authTimeAgo(history[0].at) : "—");
+  setText("#acctLast", history.length ? authTimeAgo(history[0].at) : "-");
 
   const favBox = document.getElementById("acctFavList");
   if (favBox) {
@@ -681,7 +742,7 @@ function openAccountPanel() {
   if (sinceEl) {
     sinceEl.textContent = account.at
       ? "Member since " + new Date(account.at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })
-      : "Member since —";
+      : "Member since -";
   }
   renderAccountLists();
   const modal = document.getElementById("accountModal");
@@ -721,6 +782,7 @@ function removeAccountItem(kind, id) {
     if (currentChip === "favs") applyFilters();
   } else {
     saveJSON(recentKey(), accountHistory().filter((item) => item.id !== id));
+    scheduleAuthSync();
   }
   renderAccountLists();
   document.dispatchEvent(new CustomEvent("shamim:account-data-changed"));
@@ -867,9 +929,10 @@ function setupAccount() {
     if (!history.length) { toast("No watch history yet."); return; }
     playAccountChannel("hist", history[0].id);
   });
-  document.getElementById("acctLogout")?.addEventListener("click", () => {
+  document.getElementById("acctLogout")?.addEventListener("click", async () => {
     if (!confirm("Log out of this account?")) return;
-    try { localStorage.removeItem(AUTH_SESSION_KEY); } catch {}
+    try { await authApi("logout", {}); } catch {}
+    clearAuthSession();
     try { sessionStorage.setItem(AUTH_OPEN_FLAG, "0"); } catch {}
     toast("Logged out");
     setTimeout(() => location.reload(), 350);
@@ -889,6 +952,7 @@ function setupAccount() {
     saveJSON(recentKey(), []);
     renderAccountLists();
     document.dispatchEvent(new CustomEvent("shamim:account-data-changed"));
+    scheduleAuthSync();
     toast("Watch history cleared");
   });
 
@@ -907,6 +971,9 @@ function setupAccount() {
   };
   wireList(favList);
   wireList(histList);
+
+  // Validate server session (cross-device login) and refresh cached data.
+  refreshAuthSession().then(() => { updateAccountButton(); renderAccountLists(); });
 
   // Reopen "My Account" right after a login reload.
   let openFlag = "0";
@@ -1319,6 +1386,53 @@ function applyAdminConfigData(data) {
   // Optional: which playlist SOURCES must be played through the proxy, e.g.
   // "proxySources": ["FanCode", "FanCode-BD"]   (empty list = none)
   if (Array.isArray(data.proxySources)) PROXY_SOURCES = new Set(data.proxySources);
+
+  // Optional banner ads, e.g.
+  // "banners": {
+  //   "home_top": {"enabled":true,"image":"https://.../ad.jpg","link":"https://...","alt":"Sponsor","label":"Ad"},
+  //   "home_mid": {"enabled":false}
+  // }
+  ADMIN_BANNERS = (data.banners && typeof data.banners === 'object') ? data.banners : {};
+  try { renderSiteBanners(); } catch (e) { console.warn('Banner render failed:', e); }
+}
+
+let ADMIN_BANNERS = {};
+
+function sanitizeBannerUrl(url, allowRelative) {
+  const v = String(url || '').trim();
+  if (!v) return '';
+  if (allowRelative && (v.startsWith('/') || v.startsWith('./') || v.startsWith('../'))) return v;
+  try {
+    const u = new URL(v, location.href);
+    if (u.protocol === 'http:' || u.protocol === 'https:') return u.href;
+  } catch {}
+  return '';
+}
+
+function renderSiteBanners() {
+  const slots = document.querySelectorAll('[data-banner-slot]');
+  slots.forEach((slot) => {
+    const key = slot.dataset.bannerSlot;
+    const conf = (ADMIN_BANNERS && ADMIN_BANNERS[key] && typeof ADMIN_BANNERS[key] === 'object') ? ADMIN_BANNERS[key] : null;
+    const enabled = !!(conf && conf.enabled);
+    const image = conf ? sanitizeBannerUrl(conf.image, true) : '';
+    const link = conf ? sanitizeBannerUrl(conf.link, false) : '';
+    const alt = conf && conf.alt ? String(conf.alt) : 'Advertisement';
+    const label = conf && conf.label ? String(conf.label) : 'Ad';
+    if (!enabled || !image) {
+      slot.innerHTML = '';
+      slot.classList.add('hidden');
+      slot.removeAttribute('data-ready');
+      return;
+    }
+    const img = '<img class="site-banner-img" src="' + authEsc(image) + '" alt="' + authEsc(alt) + '" loading="lazy" referrerpolicy="no-referrer" onerror="this.closest(\'.site-banner\')?.classList.add(\'hidden\')">';
+    const inner = link
+      ? '<a class="site-banner-link" href="' + authEsc(link) + '" target="_blank" rel="noopener sponsored">' + img + '</a>'
+      : '<div class="site-banner-link">' + img + '</div>';
+    slot.innerHTML = '<div class="site-banner-inner"><span class="site-banner-label">' + authEsc(label) + '</span>' + inner + '</div>';
+    slot.classList.remove('hidden');
+    slot.setAttribute('data-ready', '1');
+  });
 }
 
 function getFreshCachedAdminConfig() {
@@ -2589,6 +2703,7 @@ function toggleFav(id) {
   else favs.push(id);
   saveJSON(favKey(), favs);
   try { document.dispatchEvent(new CustomEvent("shamim:favorites-changed")); } catch {}
+  scheduleAuthSync();
 }
 
 // ---------- Re-listing as statuses arrive ----------
@@ -5416,6 +5531,7 @@ async function init() {
   try { setupThemeToggle(); } catch (e) { console.error("Theme toggle failed to start:", e); }
   try { setupAccount(); } catch (e) { console.error("Account setup failed to start:", e); }
   try { setupToolsPage(); } catch (e) { console.error("Tools page failed to start:", e); } // never let Tools block the main site
+  try { renderSiteBanners(); } catch (e) { console.warn("Banner render failed:", e); }
   try { setupToolsExtras(); } catch (e) { console.error("Tools extras failed to start:", e); }
   try { setupPlayground(); } catch (e) { console.error("Playground failed to start:", e); }
   try { setupRouter(); } catch (e) { console.error("Router failed to start:", e); }
