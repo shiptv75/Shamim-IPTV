@@ -2985,6 +2985,13 @@ function applyRoute(page) {
   } else if (next === "tools") {
     try { openToolsPage(); } catch {}
   }
+  // Movies has its own browse/search/player surface. Let it know when it
+  // becomes active so the movie player is torn down on the way out.
+  try {
+    if (window.ShamimMovies && typeof window.ShamimMovies[next === "movies" ? "open" : "close"] === "function") {
+      window.ShamimMovies[next === "movies" ? "open" : "close"]();
+    }
+  } catch {}
   try { window.scrollTo({ top: 0, behavior: "auto" }); } catch {}
 }
 
