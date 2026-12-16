@@ -1,0 +1,278 @@
+export async function onRequest(context) {
+  const { request, env } = context;
+  const url = new URL(request.url);
+  const action = (url.searchParams.get('action') || '').toLowerCase();
+  const json = (data, status = 200) => new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'access-control-allow-origin': url.origin,
+    }
+  });
+
+  if (request.method === 'OPTIONS') {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        'access-control-allow-origin': url.origin,
+        'access-control-allow-methods': 'GET,POST,OPTIONS',
+        'access-control-allow-headers': 'content-type,authorization',
+        'access-control-max-age': '86400',
+      }
+    });
+  }
+
+  const db = env.DB;
+  if (!db) return json({ ok: false, error: 'Database is not configured. Add a D1 binding named DB.' }, 500);
+
+  await ensureSchema(db);
+
+  try {
+    if (action === 'register' && request.method === 'POST') return await handleRegister(request, db, json);
+    if (action === 'login' && request.method === 'POST') return await handleLogin(request, db, json);
+    if (action === 'logout' && request.method === 'POST') return await handleLogout(request, db, json);
+    if (action === 'me' && request.method === 'GET') return await handleMe(request, db, json);
+    if (action === 'sync' && request.method === 'POST') return await handleSync(request, db, json);
+    return json({ ok: false, error: 'Not found' }, 404);
+  } catch (err) {
+    return json({ ok: false, error: 'Server error', detail: String(err && err.message || err) }, 500);
+  }
+}
+
+async function ensureSchema(db) {
+  await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT NOT NULL UNIQUE,
+      username_lc TEXT NOT NULL UNIQUE,
+      pass_salt TEXT NOT NULL,
+      pass_hash TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      FOREIGN KEY(user_id) REFERENCES users(id)
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS user_data (
+      user_id INTEGER PRIMARY KEY,
+      favorites_json TEXT NOT NULL DEFAULT '[]',
+      history_json TEXT NOT NULL DEFAULT '[]',
+      updated_at INTEGER NOT NULL,
+      FOREIGN KEY(user_id) REFERENCES users(id)
+    )`),
+  ]);
+}
+
+function normUsername(name) {
+  return String(name || '').trim();
+}
+function validUsername(name) {
+  return /^[A-Za-z0-9_.-]{3,20}$/.test(name);
+}
+function validPassword(pass) {
+  return typeof pass === 'string' && pass.length >= 6 && pass.length <= 200;
+}
+
+function bytesToHex(buf) {
+  return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
+}
+function hexToBytes(hex) {
+  const clean = String(hex || '').trim();
+  const out = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(clean.substr(i * 2, 2), 16);
+  return out;
+}
+function randomHex(bytes = 16) {
+  const a = new Uint8Array(bytes);
+  crypto.getRandomValues(a);
+  return bytesToHex(a);
+}
+async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(text)));
+  return bytesToHex(buf);
+}
+async function hashPassword(password, saltHex) {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(String(password)),
+    { name: 'PBKDF2' },
+    false,
+    ['deriveBits']
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: hexToBytes(saltHex), iterations: 100000 },
+    key,
+    256
+  );
+  return bytesToHex(bits);
+}
+async function makeSession(db, userId) {
+  const token = randomHex(32);
+  const tokenHash = await sha256Hex(token);
+  const now = Date.now();
+  const expiresAt = now + 1000 * 60 * 60 * 24 * 30; // 30 days
+  await db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
+    .bind(tokenHash, userId, now, expiresAt).run();
+  return { token, expiresAt };
+}
+async function getAuthUser(request, db) {
+  const auth = request.headers.get('authorization') || '';
+  const m = auth.match(/^Bearers+(.+)$/i);
+  if (!m) return null;
+  const token = m[1].trim();
+  if (!token) return null;
+  const tokenHash = await sha256Hex(token);
+  const row = await db.prepare(
+    `SELECT s.token_hash, s.expires_at, u.id, u.username, u.created_at
+     FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = ?`
+  ).bind(tokenHash).first();
+  if (!row) return null;
+  if (Number(row.expires_at) < Date.now()) {
+    await db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(tokenHash).run();
+    return null;
+  }
+  return { id: row.id, username: row.username, createdAt: row.created_at, tokenHash };
+}
+
+async function readJson(request) {
+  try { return await request.json(); } catch { return {}; }
+}
+
+function cleanFavorites(input) {
+  const arr = Array.isArray(input) ? input : [];
+  const out = [];
+  const seen = new Set();
+  for (const v of arr) {
+    if (typeof v !== 'string') continue;
+    const id = v.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+    if (out.length >= 500) break;
+  }
+  return out;
+}
+function cleanHistory(input) {
+  const arr = Array.isArray(input) ? input : [];
+  const out = [];
+  const seen = new Set();
+  for (const item of arr) {
+    if (!item || typeof item !== 'object') continue;
+    const name = typeof item.name === 'string' ? item.name.trim() : '';
+    if (!name) continue;
+    const id = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : '';
+    const key = id || name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      id: id || name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,''),
+      name: name.slice(0, 120),
+      logo: typeof item.logo === 'string' ? item.logo.slice(0, 500) : '',
+      group: typeof item.group === 'string' ? item.group.slice(0, 80) : '',
+      sources: Array.isArray(item.sources) ? item.sources.filter(s => typeof s === 'string' && /^https?:///i.test(s)).slice(0, 8) : [],
+      sourceTags: Array.isArray(item.sourceTags) ? item.sourceTags.filter(s => typeof s === 'string').slice(0, 8) : [],
+      at: Number(item.at) || Date.now(),
+    });
+    if (out.length >= 100) break;
+  }
+  out.sort((a,b) => (b.at||0) - (a.at||0));
+  return out;
+}
+
+async function getUserData(db, userId) {
+  let row = await db.prepare('SELECT favorites_json, history_json, updated_at FROM user_data WHERE user_id = ?').bind(userId).first();
+  if (!row) {
+    const now = Date.now();
+    await db.prepare('INSERT INTO user_data (user_id, favorites_json, history_json, updated_at) VALUES (?, ?, ?, ?)')
+      .bind(userId, '[]', '[]', now).run();
+    row = { favorites_json: '[]', history_json: '[]', updated_at: now };
+  }
+  let favorites = [];
+  let history = [];
+  try { favorites = cleanFavorites(JSON.parse(row.favorites_json || '[]')); } catch {}
+  try { history = cleanHistory(JSON.parse(row.history_json || '[]')); } catch {}
+  return { favorites, history, updatedAt: Number(row.updated_at) || 0 };
+}
+
+async function handleRegister(request, db, json) {
+  const body = await readJson(request);
+  const username = normUsername(body.username);
+  const password = String(body.password || '');
+  if (!validUsername(username)) return json({ ok: false, error: 'Username must be 3-20 letters, numbers, dots, dashes or underscores.' }, 400);
+  if (!validPassword(password)) return json({ ok: false, error: 'Password must be at least 6 characters.' }, 400);
+
+  const existing = await db.prepare('SELECT id FROM users WHERE username_lc = ?').bind(username.toLowerCase()).first();
+  if (existing) return json({ ok: false, error: 'That username is already taken.' }, 409);
+
+  const salt = randomHex(16);
+  const passHash = await hashPassword(password, salt);
+  const now = Date.now();
+  const res = await db.prepare('INSERT INTO users (username, username_lc, pass_salt, pass_hash, created_at) VALUES (?, ?, ?, ?, ?)')
+    .bind(username, username.toLowerCase(), salt, passHash, now).run();
+  const userId = res.meta && res.meta.last_row_id ? res.meta.last_row_id : (await db.prepare('SELECT id FROM users WHERE username_lc = ?').bind(username.toLowerCase()).first()).id;
+  await db.prepare('INSERT INTO user_data (user_id, favorites_json, history_json, updated_at) VALUES (?, ?, ?, ?)')
+    .bind(userId, JSON.stringify(cleanFavorites(body.favorites || [])), JSON.stringify(cleanHistory(body.history || [])), now).run();
+  const session = await makeSession(db, userId);
+  const data = await getUserData(db, userId);
+  return json({ ok: true, user: { username, createdAt: now }, token: session.token, expiresAt: session.expiresAt, ...data });
+}
+
+async function handleLogin(request, db, json) {
+  const body = await readJson(request);
+  const username = normUsername(body.username);
+  const password = String(body.password || '');
+  if (!username || !password) return json({ ok: false, error: 'Enter your username and password.' }, 400);
+  const user = await db.prepare('SELECT id, username, pass_salt, pass_hash, created_at FROM users WHERE username_lc = ?')
+    .bind(username.toLowerCase()).first();
+  if (!user) return json({ ok: false, error: 'No account found. Check your username or create a new account.' }, 404);
+  const passHash = await hashPassword(password, user.pass_salt);
+  if (passHash !== user.pass_hash) return json({ ok: false, error: 'Wrong password. Try again.' }, 401);
+  const session = await makeSession(db, user.id);
+  const data = await getUserData(db, user.id);
+  return json({ ok: true, user: { username: user.username, createdAt: user.created_at }, token: session.token, expiresAt: session.expiresAt, ...data });
+}
+
+async function handleLogout(request, db, json) {
+  const auth = await getAuthUser(request, db);
+  if (auth) {
+    await db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(auth.tokenHash).run();
+  }
+  return json({ ok: true });
+}
+
+async function handleMe(request, db, json) {
+  const auth = await getAuthUser(request, db);
+  if (!auth) return json({ ok: false, error: 'Not logged in.' }, 401);
+  const data = await getUserData(db, auth.id);
+  return json({ ok: true, user: { username: auth.username, createdAt: auth.createdAt }, ...data });
+}
+
+async function handleSync(request, db, json) {
+  const auth = await getAuthUser(request, db);
+  if (!auth) return json({ ok: false, error: 'Not logged in.' }, 401);
+  const body = await readJson(request);
+  const mode = body.mode === 'merge' ? 'merge' : 'replace';
+  let favorites = cleanFavorites(body.favorites || []);
+  let history = cleanHistory(body.history || []);
+
+  if (mode === 'merge') {
+    const existing = await getUserData(db, auth.id);
+    const favSet = new Set(existing.favorites);
+    favorites.forEach(id => favSet.add(id));
+    favorites = Array.from(favSet).slice(0, 500);
+
+    const map = new Map();
+    existing.history.forEach(item => { if (item && item.id) map.set(item.id, item); });
+    history.forEach(item => { if (item && item.id) map.set(item.id, item); });
+    history = Array.from(map.values()).sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,100);
+  }
+
+  await db.prepare('UPDATE user_data SET favorites_json = ?, history_json = ?, updated_at = ? WHERE user_id = ?')
+    .bind(JSON.stringify(favorites), JSON.stringify(history), Date.now(), auth.id).run();
+  return json({ ok: true, favorites, history });
+}
