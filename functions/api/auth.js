@@ -174,7 +174,7 @@ function cleanHistory(input) {
       name: name.slice(0, 120),
       logo: typeof item.logo === 'string' ? item.logo.slice(0, 500) : '',
       group: typeof item.group === 'string' ? item.group.slice(0, 80) : '',
-      sources: Array.isArray(item.sources) ? item.sources.filter(s => typeof s === 'string' && /^https?:///i.test(s)).slice(0, 8) : [],
+      sources: Array.isArray(item.sources) ? item.sources.filter(s => typeof s === 'string' && /^https?:\/\//i.test(s)).slice(0, 8) : [],
       sourceTags: Array.isArray(item.sourceTags) ? item.sourceTags.filter(s => typeof s === 'string').slice(0, 8) : [],
       at: Number(item.at) || Date.now(),
     });
