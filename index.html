@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
 
-<link rel="stylesheet" href="/css/style.css?v=20261216c">
+<link rel="stylesheet" href="/css/style.css?v=20261216d">
 </head>
 <body>
 
@@ -681,18 +681,53 @@
     </div>
   </section>
 
-  <!-- ===== MOVIES PAGE (coming soon) ===== -->
+  <!-- ===== MOVIES PAGE ===== -->
   <section id="moviesPage" class="movies-page">
     <div class="movies-wrap">
-      <div class="movies-soon">
-        <div class="movies-soon-ico"><i class="fa-solid fa-film"></i></div>
-        <span class="movies-soon-kicker">Movies</span>
-        <h1>Movies are coming soon</h1>
-        <p>We are preparing a movie library for you. Until then, enjoy all live TV channels, sports and tools on Shamim IPTV.</p>
-        <a class="movies-soon-btn" href="/" id="moviesHomeBtn"><i class="fa-solid fa-tv"></i> Browse Live TV</a>
+      <div class="mv-head">
+        <div class="mv-head-row">
+          <div class="mv-head-copy">
+            <h1 class="mv-title">Movies</h1>
+            <p class="mv-sub">Browse movies, web series and anime from multiple sources.</p>
+          </div>
+          <div class="mv-source-tabs" role="tablist" aria-label="Movies source">
+            <button class="mv-tab active" type="button" data-source="mlbd" role="tab" aria-selected="true"><i class="fa-solid fa-clapperboard"></i> MovieLinkBD</button>
+            <button class="mv-tab" type="button" data-source="mb" role="tab" aria-selected="false"><i class="fa-solid fa-film"></i> MovieBox</button>
+          </div>
+        </div>
+        <div class="mv-search-row">
+          <input id="mvSearch" class="mv-search" type="search" placeholder="Search MovieLinkBD…" autocomplete="off" aria-label="Search movies">
+          <button id="mvSearchBtn" class="mv-search-btn" type="button"><i class="fa-solid fa-magnifying-glass"></i> <span>Search</span></button>
+          <button id="mvHomeBtn" class="mv-home-btn" type="button"><i class="fa-solid fa-house"></i> <span>Browse</span></button>
+        </div>
+      </div>
+      <div id="mvStatus" class="mv-status hidden" role="status" aria-live="polite"></div>
+      <div id="mvBrowse" class="mv-browse"></div>
+      <div id="mvDetail" class="mv-detail hidden"></div>
+
+      <!-- movie player -->
+      <div id="mvPlayer" class="mv-player-overlay hidden" role="dialog" aria-modal="true" aria-label="Movie player">
+        <div class="mv-player-box">
+          <div class="mv-player-top">
+            <div class="mv-player-title" id="mvPlayerTitle">Now playing</div>
+            <div class="mv-player-actions">
+              <button id="mvPrevEp" class="mv-pctrl" type="button" title="Previous episode"><i class="fa-solid fa-backward-step"></i></button>
+              <button id="mvNextEp" class="mv-pctrl" type="button" title="Next episode"><i class="fa-solid fa-forward-step"></i></button>
+              <button id="mvFullscreen" class="mv-pctrl" type="button" title="Fullscreen"><i class="fa-solid fa-expand"></i></button>
+              <button id="mvPlayerClose" class="mv-pctrl mv-pctrl-close" type="button" title="Close player"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+          </div>
+          <div class="mv-player-stage">
+            <video id="mvVideo" controls playsinline webkit-playsinline preload="metadata"></video>
+            <div id="mvPlayerLoading" class="mv-player-loading hidden"><i class="fa-solid fa-circle-notch fa-spin"></i> Loading stream…</div>
+          </div>
+          <div class="mv-player-foot" id="mvPlayerFoot"></div>
+        </div>
       </div>
     </div>
   </section>
+
+
 
   <!-- ===== FOOTER (full width, below player + sidebar) ===== -->
   <footer class="site-footer">
@@ -895,8 +930,9 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mpegts.js/1.7.3/mpegts.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dashjs/5.3.0/legacy/umd/dash.all.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/shaka-player@4.16.59/dist/shaka-player.compiled.js"></script>
-<script src="/js/app.js?v=20261216c"></script>
-<script src="/app-live-events.js?v=20261216c"></script>
-<script src="/js/sportz.js?v=20261216c"></script>
+<script src="/js/app.js?v=20261216d"></script>
+<script src="/app-live-events.js?v=20261216d"></script>
+<script src="/js/sportz.js?v=20261216d"></script>
+<script src="/js/movies.js?v=20261216d"></script>
 </body>
 </html>
