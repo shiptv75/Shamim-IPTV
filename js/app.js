@@ -365,14 +365,25 @@ async function authApi(action, payload, opts) {
   const headers = { "Content-Type": "application/json" };
   const token = authToken();
   if (token) headers.Authorization = "Bearer " + token;
-  const res = await fetch(AUTH_API + "?action=" + encodeURIComponent(action), {
-    method: options.method || "POST",
-    headers,
-    body: options.method === "GET" ? undefined : JSON.stringify(payload || {}),
-  });
-  const data = await res.json().catch(() => ({}));
+  let res;
+  try {
+    res = await fetch(AUTH_API + "?action=" + encodeURIComponent(action), {
+      method: options.method || "POST",
+      headers,
+      body: options.method === "GET" ? undefined : JSON.stringify(payload || {}),
+    });
+  } catch (e) {
+    throw new Error("Network error. Please check your internet connection.");
+  }
+  const text = await res.text();
+  let data = {};
+  try { data = text ? JSON.parse(text) : {}; } catch { data = {}; }
   if (!res.ok || !data || data.ok === false) {
-    const err = new Error((data && data.error) || ("Request failed (" + res.status + ")"));
+    let msg = (data && data.error) || ("Request failed (" + res.status + ")");
+    if (res.status === 405 || (res.status === 200 && !data.ok && /<!doctype html/i.test(text))) {
+      msg = "Account server is not active yet. Please wait for deploy/setup (Cloudflare D1 binding: DB).";
+    }
+    const err = new Error(msg);
     err.status = res.status;
     err.data = data;
     throw err;
