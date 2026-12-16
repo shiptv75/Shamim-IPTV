@@ -266,7 +266,47 @@
     index = (index + eps.length) % eps.length;
     state.episodeIndex = index;
     var ep = eps[index];
-    var url = ep.master || ep.mp4;
+    // Try direct MP4 fallback first (many MovieLinkBD episodes have mp4 URLs)
+    var mp4Url = ep.mp4;
+    var hlsUrl = ep.master;
+    if (mp4Url) {
+      // Attempt native HTML5 MP4 playback
+      openPlayer();
+      var v = $('mvVideo');
+      var load = $('mvPlayerLoading');
+      var title = $('mvPlayerTitle');
+      var foot = $('mvPlayerFoot');
+      if (!v) return;
+      if (title) title.textContent = (state.detail && state.detail.title ? state.detail.title + ' — ' : '') + (ep.label || ('Episode ' + (index + 1)));
+      if (foot) foot.innerHTML = '<span>' + esc(ep.label || ('Episode ' + (index + 1))) + '</span><span>' + (index + 1) + ' / ' + eps.length + '</span>';
+      if (load) load.classList.remove('hidden');
+      destroyHls();
+      var mp4FellBack = false;
+      function mp4Ready() { if (load) load.classList.add('hidden'); }
+      v.onloadeddata = mp4Ready;
+      v.onplaying = mp4Ready;
+      v.onerror = function () {
+        if (!mp4FellBack) { mp4FellBack = true; playEpisodeHls(index); }
+      };
+      v.src = mp4Url;
+      v.load();
+      v.play().catch(function (e) {
+        // MP4 playback failed, fall back to HLS
+        if (!mp4FellBack) { mp4FellBack = true; playEpisodeHls(index); }
+      });
+      return;
+    }
+    // No MP4 URL, play via HLS
+    playEpisodeHls(index);
+  }
+
+  function playEpisodeHls(index) {
+    var eps = state.episodes || [];
+    if (!eps.length) return;
+    index = (index + eps.length) % eps.length;
+    state.episodeIndex = index;
+    var ep = eps[index];
+    var url = ep.master;
     if (!url) { setStatus('This episode has no playable source.', true); return; }
 
     openPlayer();
@@ -279,35 +319,64 @@
     if (foot) foot.innerHTML = '<span>' + esc(ep.label || ('Episode ' + (index + 1))) + '</span><span>' + (index + 1) + ' / ' + eps.length + '</span>';
     if (load) load.classList.remove('hidden');
     destroyHls();
-
-    function ready() { if (load) load.classList.add('hidden'); }
-    v.onloadeddata = ready;
-    v.onplaying = ready;
-    v.onerror = function () {
-      if (load) load.classList.add('hidden');
-      if (foot) foot.innerHTML = '<span class="mv-player-error">Stream could not be loaded. Try another episode or source.</span>';
-    };
+    v.onerror = null;
+    v.onloadeddata = null;
+    v.onplaying = null;
 
     var isM3u8 = /\.m3u8(?:[?#]|$)/i.test(url);
-    if (isM3u8 && window.Hls && window.Hls.isSupported()) {
-      state.hls = new window.Hls({ enableWorker: true, lowLatencyMode: false });
-      state.hls.loadSource(url);
-      state.hls.attachMedia(v);
-      state.hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
-        ready();
-        v.play().catch(function () {});
-      });
-      state.hls.on(window.Hls.Events.ERROR, function (_, data) {
-        if (data && data.fatal) {
-          if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) state.hls.startLoad();
-          else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) state.hls.recoverMediaError();
-          else { destroyHls(); v.onerror(); }
-        }
-      });
-    } else {
-      v.src = url;
-      v.play().catch(function () {});
+    var retryCount = 0;
+    var maxRetries = 3;
+    function tryPlay() {
+      if (retryCount >= maxRetries) {
+        if (load) load.classList.add('hidden');
+        if (foot) foot.innerHTML = '<span class="mv-player-error">Stream could not be loaded. This title\'s HLS stream may not be supported in your browser. Try another title or check back later.</span>';
+        return;
+      }
+      retryCount++;
+      if (isM3u8 && window.Hls && window.Hls.isSupported()) {
+        // Destroy any existing HLS instance
+        try { if (state.hls) { state.hls.destroy(); state.hls = null; } } catch (e) {}
+        state.hls = new window.Hls({ enableWorker: true, lowLatencyMode: false });
+        // MovieLinkBD's HLS worker returns "forbidden" to browser-origin
+        // requests, so fetch the playlist through our same-origin proxy.
+        state.hls.loadSource('/api/proxy?url=' + encodeURIComponent(url));
+        state.hls.attachMedia(v);
+        state.hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
+          retryCount = 0;
+          // When HLS manifest parses, try playing; if that fails, retry
+          v.play().catch(function (e) { if (retryCount < maxRetries) setTimeout(tryPlay, 2000); });
+        });
+        state.hls.on(window.Hls.Events.ERROR, function (_, data) {
+          if (data && data.fatal) {
+            if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
+              state.hls.startLoad();
+              setTimeout(tryPlay, 1000);
+            } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+              // MEDIA_ERROR (code 4): try recovery then retry
+              state.hls.recoverMediaError();
+              setTimeout(tryPlay, 2000);
+            } else {
+              destroyHls();
+              if (retryCount < maxRetries) setTimeout(tryPlay, 2000);
+              else {
+                if (load) load.classList.add('hidden');
+                if (foot) foot.innerHTML = '<span class="mv-player-error">Stream could not be loaded. This title\'s HLS stream may not be supported in your browser. Try another title or check back later.</span>';
+              }
+            }
+          }
+        });
+      } else {
+        v.src = '/api/proxy?url=' + encodeURIComponent(url);
+        v.play().catch(function (e) {
+          if (retryCount < maxRetries) { setTimeout(tryPlay, 2000); }
+          else {
+            if (load) load.classList.add('hidden');
+            if (foot) foot.innerHTML = '<span class="mv-player-error">Stream could not be loaded. This title\'s HLS stream may not be supported in your browser. Try another title or check back later.</span>';
+          }
+        });
+      }
     }
+    tryPlay();
   }
 
   // ---------------- setup ----------------
