@@ -373,22 +373,66 @@ async function authApi(action, payload, opts) {
       body: options.method === "GET" ? undefined : JSON.stringify(payload || {}),
     });
   } catch (e) {
-    throw new Error("Network error. Please check your internet connection.");
+    const err = new Error("Network error. Please check your internet connection.");
+    err.offline = true; throw err;
   }
   const text = await res.text();
   let data = {};
   try { data = text ? JSON.parse(text) : {}; } catch { data = {}; }
   if (!res.ok || !data || data.ok === false) {
     let msg = (data && data.error) || ("Request failed (" + res.status + ")");
-    if (res.status === 405 || (res.status === 200 && !data.ok && /<!doctype html/i.test(text))) {
-      msg = "Account server is not active yet. Please wait for deploy/setup (Cloudflare D1 binding: DB).";
-    }
+    const unavailable = res.status === 404 || res.status === 405 || (res.status === 200 && !data.ok && /<!doctype html/i.test(text));
+    if (unavailable) msg = "Account server is not active yet. Please wait for deploy/setup (Cloudflare D1 binding: DB).";
     const err = new Error(msg);
-    err.status = res.status;
-    err.data = data;
+    err.status = res.status; err.data = data; err.unavailable = unavailable;
+    // D1 not bound
+    if (res.status === 500 && data && /Database is not configured/i.test(String(data.error||''))) { err.unavailable = true; err.needsSetup = true; }
     throw err;
   }
   return data;
+}
+
+function authLocalUsers() {
+  const list = loadJSON(AUTH_USERS_KEY, []);
+  return Array.isArray(list) ? list.filter((u) => u && typeof u.u === "string" && u.u) : [];
+}
+function authLocalFind(name) {
+  const key = String(name||'').trim().toLowerCase();
+  return authLocalUsers().find(u => String(u.u).toLowerCase()===key) || null;
+}
+function authLocalSave(list){ saveJSON(AUTH_USERS_KEY, list); }
+function authLegacyHash(password, salt) {
+  const text = salt + "::" + password;
+  if (window.crypto && crypto.subtle && window.TextEncoder) {
+    return crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
+      .then((buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join(""))
+      .catch(() => authFallbackHash(text));
+  }
+  return Promise.resolve(authFallbackHash(text));
+}
+async function localRegister(name, pass) {
+  const salt = authRandomSalt();
+  const hash = await authLegacyHash(pass, salt);
+  const list = authLocalUsers();
+  if (list.find(u => String(u.u).toLowerCase()===name.toLowerCase())) throw new Error('That username is already taken on this device.');
+  list.push({ u:name, salt, hash, at: Date.now() });
+  authLocalSave(list);
+  try {
+    const guestFavs = loadJSON(LS_FAV, []);
+    if (Array.isArray(guestFavs) && guestFavs.length) saveJSON(authKeyFor(LS_FAV, name), guestFavs);
+    const guestHistory = loadJSON(AUTH_RECENT_BASE, []);
+    if (Array.isArray(guestHistory) && guestHistory.length) saveJSON(authKeyFor(AUTH_RECENT_BASE, name), guestHistory);
+  } catch {}
+  saveJSON(AUTH_SESSION_KEY, { u:name, at: Date.now() });
+  _userCacheReady = true; _cachedUser = name;
+}
+async function localLogin(name, pass) {
+  const account = authLocalFind(name);
+  if (!account) throw new Error('No local account found on this device. When server login is unavailable, only local accounts work.');
+  const hash = await authLegacyHash(pass, account.salt);
+  if (hash !== account.hash) throw new Error('Wrong password. Try again.');
+  saveJSON(AUTH_SESSION_KEY, { u: account.u, at: Date.now() });
+  _userCacheReady = true; _cachedUser = account.u;
 }
 
 function authUsers() { // legacy local-only (kept for backup import compatibility)
@@ -552,6 +596,18 @@ async function onLoginSubmit(event) {
     toast("Logged in - opening your account...");
     setTimeout(() => location.reload(), 350);
   } catch (err) {
+    if (err && err.unavailable) {
+      try {
+        await localLogin(name, pass);
+        try { sessionStorage.setItem(AUTH_OPEN_FLAG, "1"); } catch {}
+        toast("Logged in (local mode) - opening your account...");
+        setTimeout(() => location.reload(), 350);
+        return;
+      } catch (localErr) {
+        if (errorEl) errorEl.textContent = (err.needsSetup ? "Server account DB is not set up yet. " : "Server login unavailable. ") + ((localErr && localErr.message) || "");
+        return;
+      }
+    }
     if (errorEl) errorEl.textContent = (err && err.message) ? err.message : "Could not log in. Please try again.";
   } finally {
     if (submitBtn) submitBtn.disabled = false;
@@ -591,6 +647,18 @@ async function onRegisterSubmit(event) {
     toast("Account created - opening your account...");
     setTimeout(() => location.reload(), 350);
   } catch (err) {
+    if (err && err.unavailable) {
+      try {
+        await localRegister(name, pass);
+        try { sessionStorage.setItem(AUTH_OPEN_FLAG, "1"); } catch {}
+        toast("Account created (local mode) - opening your account...");
+        setTimeout(() => location.reload(), 350);
+        return;
+      } catch (localErr) {
+        if (errorEl) errorEl.textContent = (err.needsSetup ? "Server account DB is not set up yet. " : "Server unavailable. ") + ((localErr && localErr.message) || "");
+        return;
+      }
+    }
     if (errorEl) errorEl.textContent = (err && err.message) ? err.message : "Could not create the account. Please try again.";
   } finally {
     if (submitBtn) submitBtn.disabled = false;
