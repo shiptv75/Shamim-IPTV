@@ -168,5 +168,21 @@
       "event": "Serie A",
       "channel": "ESPN"
     }
-  ]
+  ],
+  "banners": {
+    "home_top": {
+      "enabled": false,
+      "image": "",
+      "link": "",
+      "alt": "Advertisement",
+      "label": "Ad"
+    },
+    "home_mid": {
+      "enabled": false,
+      "image": "",
+      "link": "",
+      "alt": "Advertisement",
+      "label": "Ad"
+    }
+  }
 }
