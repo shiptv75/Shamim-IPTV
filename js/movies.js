@@ -87,17 +87,41 @@
     detailEl().classList.add('hidden');
     browseEl().classList.remove('hidden');
 
-    // apply category filter
-    var filtered = cards;
+    // apply category filter + sort
+    var filtered = cards.slice();
     if (state.category !== 'all') {
-      filtered = cards.filter(function (c) {
+      filtered = filtered.filter(function (c) {
         var t = String(c.type || '').toLowerCase();
+        var title = String(c.title || '').toLowerCase();
+        var lang = String(c.language || '').toLowerCase();
+        var views = Number(c.views && c.views.replace ? c.views.replace(/[^0-9.]/g, '') : 0) || 0;
+        if (state.category === 'trending') return views > 0; // will sort below
+        if (state.category === 'top') return views > 0; // will sort below
+        if (state.category === 'new-release') return true; // will sort below
+        if (state.category === 'bollywood') return /hindi|bollywood/.test(lang) || /bollywood|hind[ai]/i.test(title);
+        if (state.category === 'action') return /action/.test(title) || /action/.test(t);
+        if (state.category === 'comedy') return /comedy/.test(title) || /comedy/.test(t);
+        if (state.category === 'drama') return /drama/.test(t) || /drama/.test(title);
+        if (state.category === 'movie') return /movie|film/.test(t) && !/series|tv|show/.test(t);
         if (state.category === 'series') return /series|tv|show/.test(t);
         if (state.category === 'anime') return /anime/.test(t);
-        if (state.category === 'drama') return /drama/.test(t);
-        if (state.category === 'movie') return /movie|film/.test(t) && !/series|tv|show/.test(t);
         return true;
       });
+
+      // sort for trending / top / new-release
+      if (state.category === 'trending' || state.category === 'top') {
+        filtered.sort(function (a, b) {
+          var va = Number(a.views && a.views.replace ? a.views.replace(/[^0-9.]/g, '') : 0) || 0;
+          var vb = Number(b.views && b.views.replace ? b.views.replace(/[^0-9.]/g, '') : 0) || 0;
+          return vb - va;
+        });
+      } else if (state.category === 'new-release') {
+        filtered.sort(function (a, b) {
+          var da = new Date(a.updated || '').getTime() || 0;
+          var db = new Date(b.updated || '').getTime() || 0;
+          return db - da;
+        });
+      }
     }
 
     if (!filtered || !filtered.length) {
@@ -146,12 +170,36 @@
     if (state.category !== 'all') {
       filtered = all.filter(function (c) {
         var t = String(c.type || '').toLowerCase();
+        var title = String(c.title || '').toLowerCase();
+        var lang = String(c.language || '').toLowerCase();
+        var views = Number(c.views && c.views.replace ? c.views.replace(/[^0-9.]/g, '') : 0) || 0;
+        if (state.category === 'trending') return views > 0;
+        if (state.category === 'top') return views > 0;
+        if (state.category === 'new-release') return true;
+        if (state.category === 'bollywood') return /hindi|bollywood/.test(lang) || /bollywood|hind[ai]/i.test(title);
+        if (state.category === 'action') return /action/.test(title) || /action/.test(t);
+        if (state.category === 'comedy') return /comedy/.test(title) || /comedy/.test(t);
+        if (state.category === 'drama') return /drama/.test(t) || /drama/.test(title);
+        if (state.category === 'movie') return /movie|film/.test(t) && !/series|tv|show/.test(t);
         if (state.category === 'series') return /series|tv|show/.test(t);
         if (state.category === 'anime') return /anime/.test(t);
-        if (state.category === 'drama') return /drama/.test(t);
-        if (state.category === 'movie') return /movie|film/.test(t) && !/series|tv|show/.test(t);
         return true;
       });
+
+      // sort for trending / top / new-release
+      if (state.category === 'trending' || state.category === 'top') {
+        filtered.sort(function (a, b) {
+          var va = Number(a.views && a.views.replace ? a.views.replace(/[^0-9.]/g, '') : 0) || 0;
+          var vb = Number(b.views && b.views.replace ? b.views.replace(/[^0-9.]/g, '') : 0) || 0;
+          return vb - va;
+        });
+      } else if (state.category === 'new-release') {
+        filtered.sort(function (a, b) {
+          var da = new Date(a.updated || '').getTime() || 0;
+          var db = new Date(b.updated || '').getTime() || 0;
+          return db - da;
+        });
+      }
     }
     el.innerHTML = html || '<div class="mv-empty"><i class="fa-solid fa-film"></i><h3>Nothing available</h3><p>The catalog is empty right now.</p></div>';
     Array.prototype.forEach.call(el.querySelectorAll('.mv-card'), function (btn) {
@@ -504,7 +552,8 @@
   }
 
   function setCategory(cat) {
-    if (cat !== 'all' && cat !== 'movie' && cat !== 'series' && cat !== 'anime' && cat !== 'drama') return;
+    var valid = ['all','trending','new-release','top','bollywood','action','comedy','drama','movie','series','anime'];
+    if (valid.indexOf(cat) < 0) return;
     state.category = cat;
     Array.prototype.forEach.call(document.querySelectorAll('.mv-cat'), function (t) {
       var on = t.dataset.cat === cat;
