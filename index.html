@@ -10,8 +10,6 @@
 <title>Shamim IPTV — Live TV Streaming</title>
 <meta name="description" content="All live TV channels from Bangladesh and India — sports, news and movies in one place.">
 <meta name="theme-color" content="#0d9e3f">
-  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4660121205073410"
-     crossorigin="anonymous"></script>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -700,34 +698,78 @@
           <button id="mvSearchBtn" class="mv-search-btn" type="button"><i class="fa-solid fa-magnifying-glass"></i> <span>Search</span></button>
           <button id="mvHomeBtn" class="mv-home-btn" type="button"><i class="fa-solid fa-house"></i> <span>Browse</span></button>
         </div>
+        <!-- Category filter tabs -->
+        <div class="mv-cat-tabs" role="tablist" aria-label="Movie category">
+          <button class="mv-cat active" type="button" data-cat="all" role="tab" aria-selected="true">All</button>
+          <button class="mv-cat" type="button" data-cat="movie" role="tab" aria-selected="false">Movie</button>
+          <button class="mv-cat" type="button" data-cat="series" role="tab" aria-selected="false">Series</button>
+          <button class="mv-cat" type="button" data-cat="anime" role="tab" aria-selected="false">Anime</button>
+          <button class="mv-cat" type="button" data-cat="drama" role="tab" aria-selected="false">Drama</button>
+        </div>
       </div>
       <div id="mvStatus" class="mv-status hidden" role="status" aria-live="polite"></div>
       <div id="mvBrowse" class="mv-browse"></div>
       <div id="mvDetail" class="mv-detail hidden"></div>
 
-      <!-- movie player -->
+      <!-- movie player — CineNova style -->
       <div id="mvPlayer" class="mv-player-overlay hidden" role="dialog" aria-modal="true" aria-label="Movie player">
         <div class="mv-player-box">
-          <div class="mv-player-top">
-            <div class="mv-player-title" id="mvPlayerTitle">Now playing</div>
-            <div class="mv-player-actions">
-              <button id="mvPrevEp" class="mv-pctrl" type="button" title="Previous episode"><i class="fa-solid fa-backward-step"></i></button>
-              <button id="mvNextEp" class="mv-pctrl" type="button" title="Next episode"><i class="fa-solid fa-forward-step"></i></button>
-              <button id="mvFullscreen" class="mv-pctrl" type="button" title="Fullscreen"><i class="fa-solid fa-expand"></i></button>
-              <button id="mvPlayerClose" class="mv-pctrl mv-pctrl-close" type="button" title="Close player"><i class="fa-solid fa-xmark"></i></button>
+          <!-- top bar -->
+          <div class="mv-player-topbar">
+            <button class="mv-pctrl mv-pctrl-back" type="button" id="mvPlayerBack" title="Back"><i class="fa-solid fa-chevron-left"></i></button>
+            <div class="mv-player-head">
+              <div class="mv-player-title-wrap">
+                <div class="mv-player-title" id="mvPlayerTitle">Sultan Salahuddin Ayyubi</div>
+                <div class="mv-player-sub" id="mvPlayerSub">Season 1 • Episode 4</div>
+              </div>
+            </div>
+            <div class="mv-player-top-actions">
+              <button class="mv-pctrl mv-pctrl-download" type="button" id="mvPlayerDownload" title="Download"><i class="fa-solid fa-download"></i> Download</button>
+              <button class="mv-pctrl mv-pctrl-next" type="button" id="mvPlayerNextEp" title="Next episode">Next Ep <i class="fa-solid fa-chevron-right"></i></button>
             </div>
           </div>
+
+          <!-- video stage -->
           <div class="mv-player-stage">
-            <video id="mvVideo" controls playsinline webkit-playsinline preload="metadata"></video>
+            <video id="mvVideo" playsinline webkit-playsinline preload="metadata"></video>
+            <div id="mvMuteTag" class="mv-mute-tag hidden">Intro Tag Muted (auto-unmutes)</div>
+            <button class="mv-skip-intro" type="button" id="mvSkipIntro" title="Skip intro">Skip Intro +85s</button>
             <div id="mvPlayerLoading" class="mv-player-loading hidden"><i class="fa-solid fa-circle-notch fa-spin"></i> Loading stream…</div>
           </div>
-          <div class="mv-player-foot" id="mvPlayerFoot"></div>
+
+          <!-- bottom control bar -->
+          <div class="mv-player-bottombar">
+            <div class="mv-time-wrap">
+              <span class="mv-time" id="mvTimeCurrent">00:00</span>
+              <input type="range" min="0" max="100" value="0" class="mv-progress" id="mvProgress">
+              <span class="mv-time" id="mvTimeDuration">00:00</span>
+            </div>
+            <div class="mv-controls">
+              <button class="mv-pctrl mv-pctrl-small" type="button" id="mvBtnPrev" title="Previous episode"><i class="fa-solid fa-backward-step"></i></button>
+              <button class="mv-pctrl mv-pctrl-play" type="button" id="mvBtnPlayPause" title="Play/Pause"><i class="fa-solid fa-pause"></i></button>
+              <button class="mv-pctrl mv-pctrl-small" type="button" id="mvBtnNext" title="Next episode"><i class="fa-solid fa-forward-step"></i></button>
+              <button class="mv-pctrl mv-pctrl-small mv-pctrl-skip" type="button" id="mvBtnBack10" title="-10 seconds">-10s</button>
+              <button class="mv-pctrl mv-pctrl-small mv-pctrl-skip" type="button" id="mvBtnFwd10" title="+10 seconds">+10s</button>
+              <div class="mv-volume-wrap">
+                <span class="mv-volume-label">Vol</span>
+                <input type="range" min="0" max="100" value="100" class="mv-volume" id="mvVolume">
+              </div>
+              <div class="mv-dropdown-wrap">
+                <button class="mv-pctrl mv-pctrl-dropdown" type="button" id="mvBtnAudio" title="Audio track">Dolby: ON</button>
+                <button class="mv-pctrl mv-pctrl-dropdown" type="button" id="mvBtnSound" title="Sound mode">Deep Bass</button>
+              </div>
+              <div class="mv-right-wrap">
+                <button class="mv-pctrl mv-pctrl-dropdown mv-pctrl-small" type="button" id="mvBtnDirect" title="Direct link">P4 Direct</button>
+                <button class="mv-pctrl mv-pctrl-dropdown mv-pctrl-small" type="button" id="mvBtnCC" title="Closed captions">CC Off</button>
+                <button class="mv-pctrl mv-pctrl-full" type="button" id="mvBtnFullscreen" title="Fullscreen"><i class="fa-solid fa-expand"></i></button>
+                <button class="mv-pctrl mv-pctrl-close" type="button" id="mvPlayerClose" title="Close player"><i class="fa-solid fa-xmark"></i></button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
   </section>
-
-
 
   <!-- ===== FOOTER (full width, below player + sidebar) ===== -->
   <footer class="site-footer">
