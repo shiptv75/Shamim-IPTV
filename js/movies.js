@@ -9,6 +9,7 @@
   var API = '/api/movies';
   var state = {
     source: 'mlbd',
+    category: 'all',
     cards: [],
     detail: null,
     episodes: [],
@@ -16,7 +17,10 @@
     hls: null,
     initialized: false,
     active: false,
-    loading: false
+    loading: false,
+    skipSeconds: 0,
+    muted: false,
+    volume: 1
   };
 
   function $(id) { return document.getElementById(id); }
@@ -26,10 +30,22 @@
     });
   }
 
+  function fmtTime(sec) {
+    if (!sec && sec !== 0) return '00:00';
+    sec = Math.max(0, Math.floor(sec));
+    var m = Math.floor(sec / 60);
+    var s = sec % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
   function wrap() { return $('moviesPage'); }
   function statusEl() { return $('mvStatus'); }
   function browseEl() { return $('mvBrowse'); }
   function detailEl() { return $('mvDetail'); }
+  function playerEl() { return $('mvPlayer'); }
+  function videoEl() { return $('mvVideo'); }
+  function progressEl() { return $('mvProgress'); }
+  function volumeEl() { return $('mvVolume'); }
 
   function setStatus(message, isError) {
     var el = statusEl();
@@ -58,18 +74,38 @@
     return bits.join('');
   }
 
+  // category label + icon
+  function catLabel(cat) {
+    var map = { all: 'All', movie: 'Movie', series: 'Series', anime: 'Anime', drama: 'Drama' };
+    return map[cat] || cat;
+  }
+
   // ---------------- browse ----------------
   function renderCards(cards) {
     var el = browseEl();
     if (!el) return;
     detailEl().classList.add('hidden');
     browseEl().classList.remove('hidden');
-    if (!cards || !cards.length) {
-      el.innerHTML = '<div class="mv-empty"><i class="fa-solid fa-magnifying-glass"></i><h3>No titles found</h3><p>Try a different search or switch the source.</p></div>';
+
+    // apply category filter
+    var filtered = cards;
+    if (state.category !== 'all') {
+      filtered = cards.filter(function (c) {
+        var t = String(c.type || '').toLowerCase();
+        if (state.category === 'series') return /series|tv|show/.test(t);
+        if (state.category === 'anime') return /anime/.test(t);
+        if (state.category === 'drama') return /drama/.test(t);
+        if (state.category === 'movie') return /movie|film/.test(t) && !/series|tv|show/.test(t);
+        return true;
+      });
+    }
+
+    if (!filtered || !filtered.length) {
+      el.innerHTML = '<div class="mv-empty"><i class="fa-solid fa-magnifying-glass"></i><h3>No titles found</h3><p>Try a different category or source.</p></div>';
       return;
     }
     var html = '<div class="mv-grid">';
-    cards.forEach(function (c, i) {
+    filtered.forEach(function (c, i) {
       html += '<button class="mv-card" type="button" data-index="' + i + '">' +
         '<span class="mv-poster">' + posterHtml(c) + '<span class="mv-badges">' + badgeHtml(c) + '</span>' +
         '<span class="mv-play-ico"><i class="fa-solid fa-play"></i></span></span>' +
@@ -80,7 +116,7 @@
     html += '</div>';
     el.innerHTML = html;
     Array.prototype.forEach.call(el.querySelectorAll('.mv-card'), function (btn) {
-      btn.addEventListener('click', function () { openDetail(state.cards[+btn.dataset.index]); });
+      btn.addEventListener('click', function () { openDetail(filtered[+btn.dataset.index]); });
     });
   }
 
@@ -105,9 +141,21 @@
       html += '</div></section>';
     });
     state.cards = all;
+    // category filter for MovieBox rows too
+    var filtered = all;
+    if (state.category !== 'all') {
+      filtered = all.filter(function (c) {
+        var t = String(c.type || '').toLowerCase();
+        if (state.category === 'series') return /series|tv|show/.test(t);
+        if (state.category === 'anime') return /anime/.test(t);
+        if (state.category === 'drama') return /drama/.test(t);
+        if (state.category === 'movie') return /movie|film/.test(t) && !/series|tv|show/.test(t);
+        return true;
+      });
+    }
     el.innerHTML = html || '<div class="mv-empty"><i class="fa-solid fa-film"></i><h3>Nothing available</h3><p>The catalog is empty right now.</p></div>';
     Array.prototype.forEach.call(el.querySelectorAll('.mv-card'), function (btn) {
-      btn.addEventListener('click', function () { openDetail(state.cards[+btn.dataset.index]); });
+      btn.addEventListener('click', function () { openDetail(filtered[+btn.dataset.index]); });
     });
   }
 
@@ -164,7 +212,7 @@
 
     var epHtml = eps.length
       ? '<div class="mv-ep-grid">' + eps.map(function (e, i) {
-          return '<button class="mv-ep" type="button" data-ep="' + i + '"><i class="fa-solid fa-play"></i><span>' + esc(e.label || ('Episode ' + (i + 1))) + '</span></button>';
+          return '<button class="mv-ep' + (i === state.episodeIndex ? ' active' : '') + '" type="button" data-ep="' + i + '"><i class="fa-solid fa-play"></i><span>' + esc(e.label || ('Episode ' + (i + 1))) + '</span></button>';
         }).join('') + '</div>'
       : '';
 
@@ -260,6 +308,60 @@
     document.body.classList.remove('mv-player-open');
   }
 
+  function updateProgress() {
+    var v = videoEl();
+    var p = progressEl();
+    var cur = $('mvTimeCurrent');
+    var dur = $('mvTimeDuration');
+    if (!v) return;
+    if (cur) cur.textContent = fmtTime(v.currentTime);
+    if (dur) dur.textContent = fmtTime(v.duration);
+    if (p && v.duration) {
+      var pct = (v.currentTime / v.duration) * 100;
+      p.value = isNaN(pct) ? 0 : pct;
+    }
+  }
+
+  function seekTo(pct) {
+    var v = videoEl();
+    var p = progressEl();
+    if (!v || !p || !v.duration) return;
+    var sec = (pct / 100) * v.duration;
+    v.currentTime = sec;
+  }
+
+  function setVolume(val) {
+    var v = videoEl();
+    if (!v) return;
+    v.volume = val;
+    state.volume = val;
+    var el = volumeEl();
+    if (el) el.value = Math.round(val * 100);
+    state.muted = val === 0;
+    var tag = $('mvMuteTag');
+    if (tag) tag.classList.toggle('hidden', !state.muted);
+  }
+
+  function toggleMute() {
+    var v = videoEl();
+    if (!v) return;
+    state.muted = !state.muted;
+    v.muted = state.muted;
+    var el = volumeEl();
+    if (el) el.value = state.muted ? 0 : Math.round(state.volume * 100);
+    var tag = $('mvMuteTag');
+    if (tag) tag.classList.toggle('hidden', !state.muted);
+  }
+
+  function skipIntro() {
+    var v = videoEl();
+    if (!v || !v.duration) return;
+    var target = Math.min(v.currentTime + state.skipSeconds, v.duration - 1);
+    v.currentTime = target;
+    var btn = $('mvSkipIntro');
+    if (btn) btn.classList.add('hidden');
+  }
+
   function playEpisode(index) {
     var eps = state.episodes || [];
     if (!eps.length) return;
@@ -270,17 +372,20 @@
     var mp4Url = ep.mp4;
     var hlsUrl = ep.master;
     if (mp4Url) {
-      // Attempt native HTML5 MP4 playback
       openPlayer();
-      var v = $('mvVideo');
+      var v = videoEl();
       var load = $('mvPlayerLoading');
       var title = $('mvPlayerTitle');
-      var foot = $('mvPlayerFoot');
+      var sub = $('mvPlayerSub');
+      var skipBtn = $('mvSkipIntro');
       if (!v) return;
       if (title) title.textContent = (state.detail && state.detail.title ? state.detail.title + ' — ' : '') + (ep.label || ('Episode ' + (index + 1)));
-      if (foot) foot.innerHTML = '<span>' + esc(ep.label || ('Episode ' + (index + 1))) + '</span><span>' + (index + 1) + ' / ' + eps.length + '</span>';
+      if (sub) sub.textContent = (eps.length > 1 ? (index + 1) + ' / ' + eps.length : '') + ' — ' + (ep.label || 'Episode');
+      if (skipBtn) skipBtn.classList.add('hidden');
       if (load) load.classList.remove('hidden');
       destroyHls();
+      v.muted = state.muted;
+      v.volume = state.volume;
       var mp4FellBack = false;
       function mp4Ready() { if (load) load.classList.add('hidden'); }
       v.onloadeddata = mp4Ready;
@@ -291,7 +396,6 @@
       v.src = mp4Url;
       v.load();
       v.play().catch(function (e) {
-        // MP4 playback failed, fall back to HLS
         if (!mp4FellBack) { mp4FellBack = true; playEpisodeHls(index); }
       });
       return;
@@ -310,15 +414,19 @@
     if (!url) { setStatus('This episode has no playable source.', true); return; }
 
     openPlayer();
-    var v = $('mvVideo');
+    var v = videoEl();
     var load = $('mvPlayerLoading');
     var title = $('mvPlayerTitle');
-    var foot = $('mvPlayerFoot');
+    var sub = $('mvPlayerSub');
+    var skipBtn = $('mvSkipIntro');
     if (!v) return;
     if (title) title.textContent = (state.detail && state.detail.title ? state.detail.title + ' — ' : '') + (ep.label || ('Episode ' + (index + 1)));
-    if (foot) foot.innerHTML = '<span>' + esc(ep.label || ('Episode ' + (index + 1))) + '</span><span>' + (index + 1) + ' / ' + eps.length + '</span>';
+    if (sub) sub.textContent = (eps.length > 1 ? (index + 1) + ' / ' + eps.length : '') + ' — ' + (ep.label || 'Episode');
+    if (skipBtn) skipBtn.classList.add('hidden');
     if (load) load.classList.remove('hidden');
     destroyHls();
+    v.muted = state.muted;
+    v.volume = state.volume;
     v.onerror = null;
     v.onloadeddata = null;
     v.onplaying = null;
@@ -329,12 +437,12 @@
     function tryPlay() {
       if (retryCount >= maxRetries) {
         if (load) load.classList.add('hidden');
-        if (foot) foot.innerHTML = '<span class="mv-player-error">Stream could not be loaded. This title\'s HLS stream may not be supported in your browser. Try another title or check back later.</span>';
+        var foot = $('mvPlayerFoot');
+        if (foot) foot.innerHTML = '<span class="mv-player-error">Stream could not be loaded. Try another title or check back later.</span>';
         return;
       }
       retryCount++;
       if (isM3u8 && window.Hls && window.Hls.isSupported()) {
-        // Destroy any existing HLS instance
         try { if (state.hls) { state.hls.destroy(); state.hls = null; } } catch (e) {}
         state.hls = new window.Hls({ enableWorker: true, lowLatencyMode: false });
         // MovieLinkBD's HLS worker returns "forbidden" to browser-origin
@@ -343,7 +451,7 @@
         state.hls.attachMedia(v);
         state.hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
           retryCount = 0;
-          // When HLS manifest parses, try playing; if that fails, retry
+          if (load) load.classList.add('hidden');
           v.play().catch(function (e) { if (retryCount < maxRetries) setTimeout(tryPlay, 2000); });
         });
         state.hls.on(window.Hls.Events.ERROR, function (_, data) {
@@ -352,7 +460,6 @@
               state.hls.startLoad();
               setTimeout(tryPlay, 1000);
             } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
-              // MEDIA_ERROR (code 4): try recovery then retry
               state.hls.recoverMediaError();
               setTimeout(tryPlay, 2000);
             } else {
@@ -360,7 +467,8 @@
               if (retryCount < maxRetries) setTimeout(tryPlay, 2000);
               else {
                 if (load) load.classList.add('hidden');
-                if (foot) foot.innerHTML = '<span class="mv-player-error">Stream could not be loaded. This title\'s HLS stream may not be supported in your browser. Try another title or check back later.</span>';
+                var foot = $('mvPlayerFoot');
+                if (foot) foot.innerHTML = '<span class="mv-player-error">Stream could not be loaded. Try another title or check back later.</span>';
               }
             }
           }
@@ -371,7 +479,8 @@
           if (retryCount < maxRetries) { setTimeout(tryPlay, 2000); }
           else {
             if (load) load.classList.add('hidden');
-            if (foot) foot.innerHTML = '<span class="mv-player-error">Stream could not be loaded. This title\'s HLS stream may not be supported in your browser. Try another title or check back later.</span>';
+            var foot = $('mvPlayerFoot');
+            if (foot) foot.innerHTML = '<span class="mv-player-error">Stream could not be loaded. Try another title or check back later.</span>';
           }
         });
       }
@@ -394,9 +503,24 @@
     loadBrowse('');
   }
 
+  function setCategory(cat) {
+    if (cat !== 'all' && cat !== 'movie' && cat !== 'series' && cat !== 'anime' && cat !== 'drama') return;
+    state.category = cat;
+    Array.prototype.forEach.call(document.querySelectorAll('.mv-cat'), function (t) {
+      var on = t.dataset.cat === cat;
+      t.classList.toggle('active', on);
+      t.setAttribute('aria-selected', String(on));
+    });
+    renderCards(state.cards);
+  }
+
   function bind() {
     Array.prototype.forEach.call(document.querySelectorAll('.mv-tab'), function (t) {
       t.addEventListener('click', function () { setSource(t.dataset.source); });
+    });
+    // category tabs
+    Array.prototype.forEach.call(document.querySelectorAll('.mv-cat'), function (t) {
+      t.addEventListener('click', function () { setCategory(t.dataset.cat); });
     });
     var btn = $('mvSearchBtn');
     if (btn) btn.addEventListener('click', function () { loadBrowse(($('mvSearch').value || '').trim()); });
@@ -411,22 +535,118 @@
       var b = browseEl(); if (b) b.classList.remove('hidden');
       loadBrowse('');
     });
+
+    // ---------- player controls ----------
     var close = $('mvPlayerClose');
     if (close) close.addEventListener('click', closePlayer);
+    var back = $('mvPlayerBack');
+    if (back) back.addEventListener('click', closePlayer);
     var ov = $('mvPlayer');
     if (ov) ov.addEventListener('click', function (e) { if (e.target === ov) closePlayer(); });
-    var prev = $('mvPrevEp');
+
+    // prev/next episode
+    var prev = $('mvBtnPrev');
     if (prev) prev.addEventListener('click', function () { playEpisode(state.episodeIndex - 1); });
-    var next = $('mvNextEp');
+    var next = $('mvBtnNext');
     if (next) next.addEventListener('click', function () { playEpisode(state.episodeIndex + 1); });
-    var fs = $('mvFullscreen');
+    var nextEp = $('mvPlayerNextEp');
+    if (nextEp) nextEp.addEventListener('click', function () { playEpisode(state.episodeIndex + 1); });
+
+    // download (opens stream in new tab)
+    var dl = $('mvPlayerDownload');
+    if (dl) dl.addEventListener('click', function () {
+      var eps = state.episodes || [];
+      var ep = eps[state.episodeIndex] || {};
+      var url = ep.mp4 || ep.master;
+      if (url) window.open(url, '_blank', 'noopener');
+    });
+
+    // play/pause
+    var pp = $('mvBtnPlayPause');
+    if (pp) pp.addEventListener('click', function () {
+      var v = videoEl();
+      if (!v) return;
+      if (v.paused) v.play().catch(function () {}); else v.pause();
+      updatePlayPauseIcon();
+    });
+    function updatePlayPauseIcon() {
+      var v = videoEl();
+      var pp = $('mvBtnPlayPause');
+      if (!v || !pp) return;
+      var icon = pp.querySelector('i');
+      if (v.paused) {
+        if (icon) icon.className = 'fa-solid fa-play';
+      } else {
+        if (icon) icon.className = 'fa-solid fa-pause';
+      }
+    }
+
+    // skip -10s / +10s
+    var b10 = $('mvBtnBack10');
+    if (b10) b10.addEventListener('click', function () {
+      var v = videoEl();
+      if (v) v.currentTime = Math.max(0, v.currentTime - 10);
+    });
+    var f10 = $('mvBtnFwd10');
+    if (f10) f10.addEventListener('click', function () {
+      var v = videoEl();
+      if (v) v.currentTime = Math.min(v.duration || 0, v.currentTime + 10);
+    });
+
+    // volume
+    var vol = volumeEl();
+    if (vol) vol.addEventListener('input', function () { setVolume(parseFloat(vol.value) / 100); });
+
+    // progress bar seek
+    var prog = progressEl();
+    if (prog) {
+      prog.addEventListener('input', function () { seekTo(parseFloat(prog.value)); });
+      prog.addEventListener('change', function () { seekTo(parseFloat(prog.value)); });
+    }
+
+    // skip intro
+    var si = $('mvSkipIntro');
+    if (si) si.addEventListener('click', skipIntro);
+
+    // fullscreen
+    var fs = $('mvBtnFullscreen');
     if (fs) fs.addEventListener('click', function () {
-      var v = $('mvVideo');
+      var v = videoEl();
       try { if (v.requestFullscreen) v.requestFullscreen(); else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen(); } catch (e) {}
     });
+
+    // keyboard
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && $('mvPlayer') && !$('mvPlayer').classList.contains('hidden')) closePlayer();
+      if (e.key === 'Escape' && playerEl() && !playerEl().classList.contains('hidden')) closePlayer();
+      if (e.key === ' ' && playerEl() && !playerEl().classList.contains('hidden')) {
+        e.preventDefault();
+        var v = videoEl();
+        if (v) { if (v.paused) v.play().catch(function () {}); else v.pause(); updatePlayPauseIcon(); }
+      }
+      if (e.key === 'ArrowLeft' && playerEl() && !playerEl().classList.contains('hidden')) {
+        var v = videoEl();
+        if (v) v.currentTime = Math.max(0, v.currentTime - 10);
+      }
+      if (e.key === 'ArrowRight' && playerEl() && !playerEl().classList.contains('hidden')) {
+        var v = videoEl();
+        if (v) v.currentTime = Math.min(v.duration || 0, v.currentTime + 10);
+      }
     });
+
+    // video events: progress + play/pause icon
+    var v = videoEl();
+    if (v) {
+      v.addEventListener('timeupdate', updateProgress);
+      v.addEventListener('loadedmetadata', updateProgress);
+      v.addEventListener('play', updatePlayPauseIcon);
+      v.addEventListener('pause', updatePlayPauseIcon);
+      v.addEventListener('ended', function () {
+        var eps = state.episodes || [];
+        if (state.episodeIndex < eps.length - 1) {
+          playEpisode(state.episodeIndex + 1);
+        }
+      });
+    }
   }
 
   function init() {
