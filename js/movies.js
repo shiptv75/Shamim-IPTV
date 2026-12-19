@@ -20,7 +20,8 @@
     loading: false,
     skipSeconds: 0,
     muted: false,
-    volume: 1
+    volume: 1,
+    genreFor: null
   };
 
   function $(id) { return document.getElementById(id); }
@@ -87,9 +88,10 @@
     detailEl().classList.add('hidden');
     browseEl().classList.remove('hidden');
 
-    // apply category filter + sort
+    // apply category filter + sort (server-genre results are already filtered)
     var filtered = cards.slice();
-    if (state.category !== 'all') {
+    var fromGenre = state.genreFor === state.category && (state.category === 'action' || state.category === 'comedy');
+    if (state.category !== 'all' && !fromGenre) {
       filtered = filtered.filter(function (c) {
         var t = String(c.type || '').toLowerCase();
         var title = String(c.title || '').toLowerCase();
@@ -227,8 +229,16 @@
     setStatus(query ? 'Searching…' : 'Loading catalog…');
     try {
       if (state.source === 'mlbd') {
-        var ml = await api(query ? 'mlbd-search' : 'mlbd-home', query ? { q: query } : {});
-        state.cards = ml.cards || [];
+        if (!query && (state.category === 'action' || state.category === 'comedy')) {
+          // Browse cards carry no genre, so fetch MovieLinkBD genre page server-side.
+          var mg = await api('mlbd-genre', { g: state.category });
+          state.cards = mg.cards || [];
+          state.genreFor = state.category;
+        } else {
+          state.genreFor = null;
+          var ml = await api(query ? 'mlbd-search' : 'mlbd-home', query ? { q: query } : {});
+          state.cards = ml.cards || [];
+        }
         renderCards(state.cards);
       } else {
         if (query) {
@@ -428,7 +438,7 @@
       var skipBtn = $('mvSkipIntro');
       if (!v) return;
       if (title) title.textContent = (state.detail && state.detail.title ? state.detail.title + ' — ' : '') + (ep.label || ('Episode ' + (index + 1)));
-      if (sub) sub.textContent = (eps.length > 1 ? (index + 1) + ' / ' + eps.length : '') + ' — ' + (ep.label || 'Episode');
+      if (sub) sub.textContent = (eps.length > 1 ? (index + 1) + ' / ' + eps.length + ' — ' : '') + (ep.label || 'Episode');
       if (skipBtn) skipBtn.classList.add('hidden');
       if (load) load.classList.remove('hidden');
       destroyHls();
@@ -469,7 +479,7 @@
     var skipBtn = $('mvSkipIntro');
     if (!v) return;
     if (title) title.textContent = (state.detail && state.detail.title ? state.detail.title + ' — ' : '') + (ep.label || ('Episode ' + (index + 1)));
-    if (sub) sub.textContent = (eps.length > 1 ? (index + 1) + ' / ' + eps.length : '') + ' — ' + (ep.label || 'Episode');
+    if (sub) sub.textContent = (eps.length > 1 ? (index + 1) + ' / ' + eps.length + ' — ' : '') + (ep.label || 'Episode');
     if (skipBtn) skipBtn.classList.add('hidden');
     if (load) load.classList.remove('hidden');
     destroyHls();
@@ -560,7 +570,11 @@
       t.classList.toggle('active', on);
       t.setAttribute('aria-selected', String(on));
     });
-    renderCards(state.cards);
+    if (state.source === 'mlbd' && (cat === 'action' || cat === 'comedy')) {
+      loadBrowse('');
+    } else {
+      renderCards(state.cards);
+    }
   }
 
   function bind() {
