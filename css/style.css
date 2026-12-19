@@ -1951,21 +1951,22 @@ html[data-theme="light"] .pg-code{ background:#f7f9fc; color:#1b2733; }
   font-family: var(--font-display); font-weight:700; font-size:15px; color: var(--sig);
 }
 /* dual-flag variant for Sportz-sourced Live Events cards (both teams) */
+.le-logo:has(.le-flags){ padding:9% 5%; }
 .le-flags{
-  display:flex; align-items:center; justify-content:center; gap:8px;
+  display:flex; align-items:center; justify-content:center; gap:6px;
   width:100%; height:100%;
 }
 .le-flag{
-  width:42%; max-width:64px; aspect-ratio:1; border-radius:50%; overflow:hidden; flex:0 0 auto;
+  width:35%; max-width:58px; aspect-ratio:1; border-radius:50%; overflow:hidden; flex:0 0 auto;
   display:flex; align-items:center; justify-content:center;
   border:1px solid rgba(15,23,42,.18); background:#fff;
 }
 .le-flag img{ width:100%; height:100%; object-fit:cover; display:block; }
 .le-flag .chan-logo-fallback{ font-size:11px; }
 .le-vs{
-  flex:0 0 auto; padding:3px 8px; border-radius:999px;
+  flex:0 0 auto; padding:2px 6px; border-radius:999px;
   background:rgba(2,6,16,.82); color:#fff;
-  font-family: var(--font-mono); font-size:9px; font-weight:800; letter-spacing:.6px;
+  font-family: var(--font-mono); font-size:8px; font-weight:800; letter-spacing:.5px;
 }
 .le-badge{
   position:absolute; top:6px; left:6px; z-index:2;
