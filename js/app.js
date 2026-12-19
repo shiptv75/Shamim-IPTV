@@ -2969,6 +2969,19 @@ function applyRoute(page) {
   }
   if (next !== "tools") { try { closeToolsPage(); } catch {} }
 
+  // Leaving Home must silence the channel player: its <video> would otherwise
+  // keep streaming in the background under Movies/Sportz/Tools (two sources
+  // playing at once). Videos belonging to the destination section are skipped
+  // (Sportz multi-screen lives in #szOverlay, the movie player in #moviesPage).
+  if (next !== "home") {
+    try {
+      document.querySelectorAll("video").forEach((v) => {
+        if (v.closest && (v.closest("#moviesPage") || v.closest("#szOverlay"))) return;
+        try { v.pause(); } catch {}
+      });
+    } catch {}
+  }
+
   [["liveTvBtn", "home"], ["sportzBtn", "sportz"], ["toolsBtn", "tools"], ["moviesBtn", "movies"]].forEach(([id, p]) => {
     const el = document.getElementById(id);
     if (!el) return;
