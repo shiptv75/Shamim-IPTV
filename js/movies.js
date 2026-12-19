@@ -189,6 +189,11 @@
   function applyResumeSeek(v, ep) {
     var pos = resumePositionFor(state.episodeIndex, ep);
     if (!(pos > 5)) return;
+    // Seek only once per episode play: loadeddata + playing both fire, and
+    // re-seeking on every "playing" event stalls the stream at the resume point.
+    var guardKey = state.currentKey + '|' + state.episodeIndex + '|' + pos;
+    if (state._resumeDone === guardKey) return;
+    state._resumeDone = guardKey;
     function seekNow() {
       try {
         if (v.duration && pos < v.duration - 30) v.currentTime = pos;
@@ -592,6 +597,7 @@
 
   function playEpisode(index) {
     saveProgress();
+    state._resumeDone = '';
     var eps = state.episodes || [];
     if (!eps.length) return;
     index = (index + eps.length) % eps.length;
@@ -634,6 +640,7 @@
   }
 
   function playEpisodeHls(index) {
+    state._resumeDone = '';
     var eps = state.episodes || [];
     if (!eps.length) return;
     index = (index + eps.length) % eps.length;
