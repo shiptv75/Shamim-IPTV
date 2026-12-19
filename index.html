@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
 
-<link rel="stylesheet" href="/css/style.css?v=20261216j">
+<link rel="stylesheet" href="/css/style.css?v=20261216k">
 </head>
 <body>
 
@@ -708,9 +708,13 @@
           <button class="mv-cat" type="button" data-cat="movie" role="tab" aria-selected="false">Movie</button>
           <button class="mv-cat" type="button" data-cat="series" role="tab" aria-selected="false">Series</button>
           <button class="mv-cat" type="button" data-cat="anime" role="tab" aria-selected="false">Anime</button>
+          <select id="mvYear" class="mv-year" aria-label="Filter by year">
+            <option value="all">All Years</option>
+          </select>
         </div>
       </div>
       <div id="mvStatus" class="mv-status hidden" role="status" aria-live="polite"></div>
+      <div id="mvContinue" class="mv-continue hidden"></div>
       <div id="mvBrowse" class="mv-browse"></div>
       <div id="mvDetail" class="mv-detail hidden"></div>
 
@@ -975,9 +979,9 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mpegts.js/1.7.3/mpegts.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dashjs/5.3.0/legacy/umd/dash.all.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/shaka-player@4.16.59/dist/shaka-player.compiled.js"></script>
-<script src="/js/app.js?v=20261216j"></script>
-<script src="/app-live-events.js?v=20261216j"></script>
-<script src="/js/sportz.js?v=20261216j"></script>
-<script src="/js/movies.js?v=20261216j"></script>
+<script src="/js/app.js?v=20261216k"></script>
+<script src="/app-live-events.js?v=20261216k"></script>
+<script src="/js/sportz.js?v=20261216k"></script>
+<script src="/js/movies.js?v=20261216k"></script>
 </body>
 </html>
