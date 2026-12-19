@@ -430,6 +430,10 @@
         ch.liveStatus = "on";
         ch.sportzMatchId = item.sportzMatchId;
         ch.sportzSlug = item.sportzSlug;
+        ch.team1 = item.team1 || "";
+        ch.team2 = item.team2 || "";
+        ch.logo1 = item.logo1 || "";
+        ch.logo2 = item.logo2 || "";
         out.push(ch);
       });
     } catch (error) {}
@@ -547,9 +551,20 @@
     card.className = "le-card" + (channel.liveStatus === "off" ? " is-off" : "");
     card.dataset.leId = channel.id;
     var initials = channel.name.slice(0, 2).toUpperCase();
-    var logoHtml = channel.logo
-      ? '<img src="' + esc(channel.logo) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML=\'<div class=&quot;chan-logo-fallback&quot;>' + esc(initials) + '</div>\'">'
-      : '<div class="chan-logo-fallback">' + esc(initials) + "</div>";
+    function flagImg(logo, team) {
+      var ini = String(team || "?").slice(0, 2).toUpperCase();
+      return '<span class="le-flag"><img src="' + esc(logo) + '" alt="' + esc(team || "") + '" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML=\'<span class=&quot;chan-logo-fallback&quot;>' + esc(ini) + '</span>\'"></span>';
+    }
+    var logoHtml;
+    if (channel.logo1 && channel.logo2) {
+      // Sportz matches: show both teams' flags so the fixture is clear at a glance.
+      logoHtml = '<div class="le-flags">' + flagImg(channel.logo1, channel.team1) +
+        '<span class="le-vs">VS</span>' + flagImg(channel.logo2, channel.team2) + "</div>";
+    } else {
+      logoHtml = channel.logo
+        ? '<img src="' + esc(channel.logo) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML=\'<div class=&quot;chan-logo-fallback&quot;>' + esc(initials) + '</div>\'">'
+        : '<div class="chan-logo-fallback">' + esc(initials) + "</div>";
+    }
     card.innerHTML =
       '<div class="le-logo"><span class="le-badge status-' + channel.liveStatus + '" title="Stream status: ' +
       channel.liveStatus + '">' + statusLabel(channel.liveStatus) + "</span>" + logoHtml + "</div>" +
