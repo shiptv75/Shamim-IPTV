@@ -70,7 +70,7 @@ const ALLOWED_HOST_SUFFIXES = [
 
   // Obiram TV HLS. Its worker rejects requests that do not carry Obiram's
   // own Origin/Referer, so a dedicated header override is applied below.
-  "emonsa4.workers.dev"
+  "emonsa4.workers.dev",
 
   // MovieLinkBD HLS + MP4 CDN (workers.dev). Its HLS worker returns
   // "forbidden" to browser-origin requests, so Movies HLS/MP4 go via this proxy.
