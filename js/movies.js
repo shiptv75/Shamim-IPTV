@@ -570,7 +570,7 @@
       t.classList.toggle('active', on);
       t.setAttribute('aria-selected', String(on));
     });
-    if (state.source === 'mlbd' && (cat === 'action' || cat === 'comedy')) {
+    if (state.source === 'mlbd' && (cat === 'action' || cat === 'comedy' || cat === 'all')) {
       loadBrowse('');
     } else {
       renderCards(state.cards);
