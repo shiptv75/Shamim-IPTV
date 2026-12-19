@@ -252,6 +252,13 @@ async function mlbdSearch(q) {
   return { ok: true, source: 'mlbd', cards: parseMlbdCards(html), query: q };
 }
 
+async function mlbdGenre(g) {
+  const genre = String(g || '').toLowerCase().trim();
+  if (!/^[a-z][a-z-]{1,20}$/.test(genre)) throw new Error('Invalid genre.');
+  const html = await getText(MLBD + '/genre/' + encodeURIComponent(genre), MLBD_HEADERS);
+  return { ok: true, source: 'mlbd', genre: genre, cards: parseMlbdCards(html) };
+}
+
 async function mlbdDetail(slug) {
   if (!/^\/(?:movie|series|anime|drama)\/[A-Za-z0-9_-]+$/.test(slug)) throw new Error('Invalid movie link.');
   const html = await getText(MLBD + slug, MLBD_HEADERS);
@@ -366,11 +373,13 @@ export async function onRequest(context) {
   const slug = String(url.searchParams.get('slug') || '').trim();
   const token = String(url.searchParams.get('token') || '').trim();
   const seep = String(url.searchParams.get('seep') || '').trim();
+  const g = String(url.searchParams.get('g') || '').trim();
 
   try {
     switch (action) {
       case 'mlbd-home': return json(await mlbdHome());
       case 'mlbd-search': return json(await mlbdSearch(q));
+      case 'mlbd-genre': return json(await mlbdGenre(g));
       case 'mlbd-detail': return json(await mlbdDetail(slug));
       case 'mlbd-stream': return json(await mlbdStream(token));
       case 'mb-home': return json(await mbHome());
