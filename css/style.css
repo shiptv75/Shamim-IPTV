@@ -1127,7 +1127,7 @@ body.mv-player-open{ overflow:hidden; }
 .mv-player-title{ font:700 15px var(--font-body); color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .mv-player-sub{ font:500 12px var(--font-body); color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .mv-player-top-actions{ display:flex; gap:8px; flex-shrink:0; }
-.mv-pctrl-download,.mv-pctrl-next{ width:auto; display:inline-flex; align-items:center; gap:6px; padding:7px 14px; border-radius:8px; border:1px solid var(--line); background:rgba(255,255,255,.06); color:var(--text); font:600 12px var(--font-body); white-space:nowrap; flex:0 0 auto; }
+.mv-player-topbar .mv-pctrl-download,.mv-player-topbar .mv-pctrl-next{ width:auto; display:inline-flex; align-items:center; gap:6px; padding:7px 14px; border-radius:8px; border:1px solid var(--line); background:rgba(255,255,255,.06); color:var(--text); font:600 12px var(--font-body); white-space:nowrap; flex:0 0 auto; }
 .mv-pctrl-download:hover,.mv-pctrl-next:hover{ border-color:var(--sig); color:var(--sig); background:rgba(0,201,122,.10); }
 
 /* video stage */
