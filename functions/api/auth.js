@@ -121,7 +121,7 @@ async function makeSession(db, userId) {
 }
 async function getAuthUser(request, db) {
   const auth = request.headers.get('authorization') || '';
-  const m = auth.match(/^Bearers+(.+)$/i);
+  const m = auth.match(/^Bearers?\s+(.+)$/i);
   if (!m) return null;
   const token = m[1].trim();
   if (!token) return null;
