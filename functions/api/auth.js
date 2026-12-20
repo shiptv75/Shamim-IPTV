@@ -61,10 +61,13 @@ async function ensureSchema(db) {
       user_id INTEGER PRIMARY KEY,
       favorites_json TEXT NOT NULL DEFAULT '[]',
       history_json TEXT NOT NULL DEFAULT '[]',
+      movies_fav_json TEXT NOT NULL DEFAULT '[]',
       updated_at INTEGER NOT NULL,
       FOREIGN KEY(user_id) REFERENCES users(id)
     )`),
   ]);
+  // Migration for databases created before movies favorites existed.
+  try { await db.prepare("ALTER TABLE user_data ADD COLUMN movies_fav_json TEXT NOT NULL DEFAULT '[]'").run(); } catch (e) {}
 }
 
 function normUsername(name) {
@@ -184,19 +187,47 @@ function cleanHistory(input) {
   return out;
 }
 
+function cleanMoviesFavorites(input) {
+  const arr = Array.isArray(input) ? input : [];
+  const out = [];
+  const seen = new Set();
+  for (const item of arr) {
+    if (!item || typeof item !== 'object') continue;
+    const fid = typeof item.fid === 'string' && item.fid.trim() ? item.fid.trim().slice(0, 300) : '';
+    if (!fid || seen.has(fid)) continue;
+    seen.add(fid);
+    out.push({
+      fid: fid,
+      source: typeof item.source === 'string' ? item.source.slice(0, 20) : '',
+      slug: typeof item.slug === 'string' ? item.slug.slice(0, 300) : '',
+      tmdbId: item.tmdbId ? String(item.tmdbId).slice(0, 30) : '',
+      mediaType: typeof item.mediaType === 'string' ? item.mediaType.slice(0, 10) : '',
+      id: typeof item.id === 'string' ? item.id.slice(0, 300) : '',
+      title: typeof item.title === 'string' ? item.title.slice(0, 180) : fid,
+      poster: typeof item.poster === 'string' ? item.poster.slice(0, 500) : '',
+      type: typeof item.type === 'string' ? item.type.slice(0, 30) : '',
+      year: item.year ? String(item.year).slice(0, 10) : ''
+    });
+    if (out.length >= 500) break;
+  }
+  return out;
+}
+
 async function getUserData(db, userId) {
-  let row = await db.prepare('SELECT favorites_json, history_json, updated_at FROM user_data WHERE user_id = ?').bind(userId).first();
+  let row = await db.prepare('SELECT favorites_json, history_json, movies_fav_json, updated_at FROM user_data WHERE user_id = ?').bind(userId).first();
   if (!row) {
     const now = Date.now();
-    await db.prepare('INSERT INTO user_data (user_id, favorites_json, history_json, updated_at) VALUES (?, ?, ?, ?)')
-      .bind(userId, '[]', '[]', now).run();
-    row = { favorites_json: '[]', history_json: '[]', updated_at: now };
+    await db.prepare('INSERT INTO user_data (user_id, favorites_json, history_json, movies_fav_json, updated_at) VALUES (?, ?, ?, ?, ?)')
+      .bind(userId, '[]', '[]', '[]', now).run();
+    row = { favorites_json: '[]', history_json: '[]', movies_fav_json: '[]', updated_at: now };
   }
   let favorites = [];
   let history = [];
+  let moviesFavorites = [];
   try { favorites = cleanFavorites(JSON.parse(row.favorites_json || '[]')); } catch {}
   try { history = cleanHistory(JSON.parse(row.history_json || '[]')); } catch {}
-  return { favorites, history, updatedAt: Number(row.updated_at) || 0 };
+  try { moviesFavorites = cleanMoviesFavorites(JSON.parse(row.movies_fav_json || '[]')); } catch {}
+  return { favorites, history, moviesFavorites, updatedAt: Number(row.updated_at) || 0 };
 }
 
 async function handleRegister(request, db, json) {
@@ -215,8 +246,8 @@ async function handleRegister(request, db, json) {
   const res = await db.prepare('INSERT INTO users (username, username_lc, pass_salt, pass_hash, created_at) VALUES (?, ?, ?, ?, ?)')
     .bind(username, username.toLowerCase(), salt, passHash, now).run();
   const userId = res.meta && res.meta.last_row_id ? res.meta.last_row_id : (await db.prepare('SELECT id FROM users WHERE username_lc = ?').bind(username.toLowerCase()).first()).id;
-  await db.prepare('INSERT INTO user_data (user_id, favorites_json, history_json, updated_at) VALUES (?, ?, ?, ?)')
-    .bind(userId, JSON.stringify(cleanFavorites(body.favorites || [])), JSON.stringify(cleanHistory(body.history || [])), now).run();
+  await db.prepare('INSERT INTO user_data (user_id, favorites_json, history_json, movies_fav_json, updated_at) VALUES (?, ?, ?, ?, ?)')
+    .bind(userId, JSON.stringify(cleanFavorites(body.favorites || [])), JSON.stringify(cleanHistory(body.history || [])), JSON.stringify(cleanMoviesFavorites(body.moviesFavorites || [])), now).run();
   const session = await makeSession(db, userId);
   const data = await getUserData(db, userId);
   return json({ ok: true, user: { username, createdAt: now }, token: session.token, expiresAt: session.expiresAt, ...data });
@@ -257,22 +288,53 @@ async function handleSync(request, db, json) {
   if (!auth) return json({ ok: false, error: 'Not logged in.' }, 401);
   const body = await readJson(request);
   const mode = body.mode === 'merge' ? 'merge' : 'replace';
-  let favorites = cleanFavorites(body.favorites || []);
-  let history = cleanHistory(body.history || []);
+  const userId = auth.id;
 
-  if (mode === 'merge') {
-    const existing = await getUserData(db, auth.id);
-    const favSet = new Set(existing.favorites);
-    favorites.forEach(id => favSet.add(id));
-    favorites = Array.from(favSet).slice(0, 500);
+  // Only update the fields actually present in the payload, so the movies
+  // client syncing favorites alone never wipes channel favorites/history
+  // (and vice versa).
+  const sets = [];
+  const binds = [];
 
-    const map = new Map();
-    existing.history.forEach(item => { if (item && item.id) map.set(item.id, item); });
-    history.forEach(item => { if (item && item.id) map.set(item.id, item); });
-    history = Array.from(map.values()).sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,100);
+  if (Array.isArray(body.favorites)) {
+    let favorites = cleanFavorites(body.favorites);
+    if (mode === 'merge') {
+      const existing = await getUserData(db, userId);
+      const favSet = new Set(existing.favorites);
+      favorites.forEach(id => favSet.add(id));
+      favorites = Array.from(favSet).slice(0, 500);
+    }
+    sets.push('favorites_json = ?'); binds.push(JSON.stringify(favorites));
   }
 
-  await db.prepare('UPDATE user_data SET favorites_json = ?, history_json = ?, updated_at = ? WHERE user_id = ?')
-    .bind(JSON.stringify(favorites), JSON.stringify(history), Date.now(), auth.id).run();
-  return json({ ok: true, favorites, history });
+  if (Array.isArray(body.history)) {
+    let history = cleanHistory(body.history);
+    if (mode === 'merge') {
+      const existing = await getUserData(db, userId);
+      const map = new Map();
+      existing.history.forEach(item => { if (item && item.id) map.set(item.id, item); });
+      history.forEach(item => { if (item && item.id) map.set(item.id, item); });
+      history = Array.from(map.values()).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 100);
+    }
+    sets.push('history_json = ?'); binds.push(JSON.stringify(history));
+  }
+
+  if (Array.isArray(body.moviesFavorites)) {
+    let moviesFavorites = cleanMoviesFavorites(body.moviesFavorites);
+    if (mode === 'merge') {
+      const existing = await getUserData(db, userId);
+      const byFid = new Map();
+      existing.moviesFavorites.forEach(item => { if (item && item.fid) byFid.set(item.fid, item); });
+      moviesFavorites.forEach(item => { if (item && item.fid) byFid.set(item.fid, item); });
+      moviesFavorites = Array.from(byFid.values()).slice(0, 500);
+    }
+    sets.push('movies_fav_json = ?'); binds.push(JSON.stringify(moviesFavorites));
+  }
+
+  if (sets.length) {
+    sets.push('updated_at = ?'); binds.push(Date.now()); binds.push(userId);
+    await db.prepare(`UPDATE user_data SET ${sets.join(', ')} WHERE user_id = ?`).bind(...binds).run();
+  }
+  const current = await getUserData(db, userId);
+  return json({ ok: true, favorites: current.favorites, history: current.history, moviesFavorites: current.moviesFavorites });
 }
