@@ -395,6 +395,8 @@
     if (state.loading) return;
     state.loading = true;
     setStatus(query ? 'Searching…' : 'Loading catalog…');
+    var b0 = browseEl();
+    if (b0) b0.innerHTML = '';
     try {
       if (state.source === 'mlbd') {
         if (!query && (state.category === 'action' || state.category === 'comedy')) {
