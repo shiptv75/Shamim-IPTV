@@ -88,6 +88,7 @@ function tmdbCard(r, hintType) {
     language: String(r.original_language || '').toUpperCase(),
     type: media === 'tv' ? 'Series' : 'Movie',
     mediaType: media,
+    pop: r.popularity || 0,
     views: '',
     updated: ''
   };
@@ -114,6 +115,21 @@ async function tmdbSearch(q) {
   const d = await tmdbGet('/search/multi?query=' + encodeURIComponent(q) + '&include_adult=false');
   const cards = (d.results || []).filter((r) => r.media_type === 'movie' || r.media_type === 'tv').map((r) => tmdbCard(r));
   return { ok: true, source: 'tmdb', cards: cards.slice(0, 60), query: q };
+}
+
+async function tmdbDiscover(g) {
+  const genre = String(g || '').trim();
+  if (!/^\d{1,3}$/.test(genre)) throw new Error('Invalid genre id.');
+  const [m, t] = await Promise.all([
+    tmdbGet('/discover/movie?with_genres=' + genre + '&sort_by=popularity.desc&include_adult=false'),
+    tmdbGet('/discover/tv?with_genres=' + genre + '&sort_by=popularity.desc&include_adult=false')
+  ]);
+  const cards = [
+    ...((m.results || []).map((r) => tmdbCard(r, 'movie'))),
+    ...((t.results || []).map((r) => tmdbCard(r, 'tv')))
+  ];
+  cards.sort((a, b) => (b.pop || 0) - (a.pop || 0));
+  return { ok: true, source: 'tmdb', genre: genre, cards: cards.slice(0, 60) };
 }
 
 async function tmdbDetail(type, id) {
@@ -531,6 +547,7 @@ export async function onRequest(context) {
       case 'mb-stream': return json(await mbStream(id, seep));
       case 'tmdb-home': return json(await tmdbHome());
       case 'tmdb-search': return json(await tmdbSearch(q));
+      case 'tmdb-discover': return json(await tmdbDiscover(g));
       case 'tmdb-detail': return json(await tmdbDetail(type, id));
       case 'stremio-stream': return json(await stremioStream(type, id));
       default: return fail('Unknown movies action.', 400);
