@@ -1064,6 +1064,19 @@ body.movies-mode .movies-page{ display:block; }
 .mv-cont-bar{ height:5px; border-radius:99px; background:rgba(255,255,255,.12); overflow:hidden; }
 .mv-cont-bar i{ display:block; height:100%; background:linear-gradient(90deg,var(--sig),var(--sig-2)); }
 
+/* My Favorites (logged-in users only) */
+.mv-favorites{ margin:0 0 22px; }
+.mv-favorites.hidden{ display:none; }
+.mv-fav-btn{
+  position:absolute; top:6px; right:6px; z-index:3; width:30px; height:30px;
+  display:grid; place-items:center; border-radius:50%;
+  background:rgba(0,0,0,.62); color:#fff; border:1px solid rgba(255,255,255,.28);
+  font-size:13px; cursor:pointer; transition:transform .15s ease,color .15s ease;
+}
+.mv-fav-btn:hover{ transform:scale(1.1); }
+.mv-fav-btn.is-fav{ color:#fb7185; background:rgba(80,10,25,.78); border-color:rgba(251,113,133,.7); }
+.mv-fav-detail.is-fav{ color:#fb7185; border-color:rgba(251,113,133,.6); }
+
 /* catalogue grid */
 .mv-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(148px,1fr)); gap:16px; }
 .mv-card{
