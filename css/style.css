@@ -2821,3 +2821,43 @@ body.sz-playing{ overflow:hidden; }
   .site-banner{padding:0 10px;margin-top:8px}
   .site-banner-img{max-height:110px}
 }
+
+/* ---- Header overlap fix ----
+   Medium widths: tab labels caused the left group to spill over the right
+   buttons. Phones: the left group (brand+search+tabs) in one flex row was
+   wider than its grid cell. On <=860px the left wrapper becomes
+   display:contents so brand/tabs/search take the header grid directly:
+   brand + tabs row 1, full-width search row 2, right icons row 1.
+   Sticky offsets below the header are raised to match the taller header. */
+@media (max-width: 1500px){
+  .topbar-tabs .only-desktop-label{ display:none; }
+  .topbar-search{ max-width:260px; }
+}
+@media (max-width: 860px){
+  .topbar{
+    grid-template-columns:auto minmax(0,1fr) auto;
+    grid-template-rows:auto auto;
+    gap:8px 10px;
+    padding:10px 12px;
+  }
+  .topbar-clock{ display:none; }
+  .topbar-left{ display:contents; }
+  .brand{ grid-column:1; grid-row:1; }
+  .topbar-tabs{ grid-column:2; grid-row:1; justify-self:end; gap:5px; }
+  .topbar-search{ grid-column:1 / -1; grid-row:2; width:100%; max-width:none; min-width:0; }
+  .topbar-right{ grid-column:3; grid-row:1; gap:6px; }
+  .player-pane{ top:102px; }
+  .chip-bar-wrap{ top:102px; }
+  .zone-nav{ top:102px; }
+}
+@media (max-width: 480px){
+  .topbar{ padding:8px 10px; gap:6px 8px; }
+  .brand-word{ font-size:11px; letter-spacing:.3px; }
+  .topbar-tabs{ gap:4px; }
+  .topbar-right{ gap:4px; }
+  .topbar-tabs .server-filter-btn,
+  .topbar-right .server-filter-btn{ padding:6px 6px; }
+  .player-pane{ top:92px; }
+  .chip-bar-wrap{ top:92px; }
+  .zone-nav{ top:92px; }
+}
