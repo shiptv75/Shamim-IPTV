@@ -350,6 +350,7 @@ const AUTH_SESSION_KEY = "shamim_session_v1"; // local cache of current username
 const AUTH_TOKEN_KEY = "shamim_auth_token_v1";
 const AUTH_OPEN_FLAG = "shamim_open_account_v1";
 const AUTH_RECENT_BASE = "shamim_last_watched_v1";
+const MOVIES_FAV_BASE = "shamim_movies_favs_v1"; // Movies favorites (synced in D1 movies_fav_json)
 const AUTH_API = "/api/auth";
 
 let _accountWired = false;
@@ -468,6 +469,8 @@ function recentKey() { return acctKey(AUTH_RECENT_BASE); }
 window.favKey = favKey;
 window.recentKey = recentKey;
 window.shamimScheduleAuthSync = scheduleAuthSync;
+window.shamimCurrentUser = currentUser;
+window.moviesFavKey = function () { const u = currentUser(); return u ? authKeyFor(MOVIES_FAV_BASE, u) : null; };
 
 function authRandomSalt() {
   try {
@@ -675,6 +678,7 @@ function authApplySession(data) {
     // cache server data locally for fast UI
     if (Array.isArray(data.favorites)) saveJSON(favKey(), data.favorites);
     if (Array.isArray(data.history)) saveJSON(recentKey(), data.history);
+    if (Array.isArray(data.moviesFavorites)) saveJSON(authKeyFor(MOVIES_FAV_BASE, user.username), data.moviesFavorites);
   }
 }
 
@@ -684,7 +688,7 @@ function scheduleAuthSync() {
   clearTimeout(_authSyncTimer);
   _authSyncTimer = setTimeout(async () => {
     try {
-      await authApi("sync", { mode: "replace", favorites: accountFavIds(), history: accountHistory() });
+      await authApi("sync", { mode: "replace", favorites: accountFavIds(), history: accountHistory(), moviesFavorites: loadJSON(authKeyFor(MOVIES_FAV_BASE, currentUser()), []) });
     } catch (e) {
       // keep local cache; next change/login will retry
       console.warn("Account sync failed:", e);
@@ -2958,7 +2962,7 @@ function applyRoute(page) {
   try {
     document.title = next === "sportz" ? "Sportz \u2014 Shamim IPTV"
       : next === "tools" ? "Tools \u2014 Shamim IPTV"
-      : next === "movies" ? "Movies \u2014 Shamim IPTV"
+      : next === "movies" ? "Movies, Natok, Series & Drama \u2014 Shamim IPTV"
       : "Shamim IPTV \u2014 Live TV Streaming";
   } catch {}
 

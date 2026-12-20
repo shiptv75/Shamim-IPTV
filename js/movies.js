@@ -326,12 +326,17 @@
     if (!filtered || !filtered.length) {
       el.innerHTML = '<div class="mv-empty"><i class="fa-solid fa-magnifying-glass"></i><h3>No titles found</h3><p>Try a different category, year or source.</p></div>';
       renderContinue();
+      renderFavorites();
       return;
     }
     var html = '<div class="mv-grid">';
+    var showFav = !!movieFavKey();
     filtered.forEach(function (c, i) {
+      var favEntry = showFav ? favEntryFromCard(c) : null;
+      var isFav = favEntry ? isMovieFav(favEntry.fid) : false;
       html += '<button class="mv-card" type="button" data-index="' + i + '">' +
         '<span class="mv-poster">' + posterHtml(c) + '<span class="mv-badges">' + badgeHtml(c) + '</span>' +
+        (favEntry ? '<span class="mv-fav-btn' + (isFav ? ' is-fav' : '') + '" data-fid="' + esc(favEntry.fid) + '" data-index="' + i + '" title="Favorites"><i class="fa-' + (isFav ? 'solid' : 'regular') + ' fa-heart"></i></span>' : '') +
         '<span class="mv-play-ico"><i class="fa-solid fa-play"></i></span></span>' +
         '<span class="mv-card-title">' + esc(c.title) + '</span>' +
         (c.updated ? '<span class="mv-card-meta">' + esc(c.updated) + '</span>' : '') +
@@ -342,7 +347,16 @@
     Array.prototype.forEach.call(el.querySelectorAll('.mv-card'), function (btn) {
       btn.addEventListener('click', function () { openDetail(filtered[+btn.dataset.index]); });
     });
+    if (showFav) {
+      Array.prototype.forEach.call(el.querySelectorAll('.mv-fav-btn[data-index]'), function (favEl) {
+        favEl.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          toggleMovieFav(favEntryFromCard(filtered[+favEl.dataset.index]));
+        });
+      });
+    }
     renderContinue();
+    renderFavorites();
   }
 
   function renderMbRows(rows) {
@@ -480,6 +494,148 @@
     }
   }
 
+  // ---------------- Favorites (logged-in users only) ----------------
+  var MOVIES_FAV_BASE = 'shamim_movies_favs_v1';
+
+  function favUsername() {
+    try { if (typeof window.shamimCurrentUser === 'function') return window.shamimCurrentUser(); } catch (e) {}
+    try {
+      var tok = localStorage.getItem('shamim_auth_token_v1');
+      var ses = JSON.parse(localStorage.getItem('shamim_session_v1') || 'null');
+      return (tok && ses && ses.u) ? String(ses.u) : null;
+    } catch (e) { return null; }
+  }
+
+  function movieFavKey() {
+    try { if (typeof window.moviesFavKey === 'function') return window.moviesFavKey(); } catch (e) {}
+    var u = favUsername();
+    return u ? MOVIES_FAV_BASE + '::u:' + String(u).trim().toLowerCase() : null;
+  }
+
+  function loadMovieFavs() {
+    var k = movieFavKey();
+    if (!k) return [];
+    try { var a = JSON.parse(localStorage.getItem(k) || '[]'); return Array.isArray(a) ? a.filter(function (f) { return f && f.fid; }) : []; } catch (e) { return []; }
+  }
+
+  function saveMovieFavs(list) {
+    var k = movieFavKey();
+    if (!k) return;
+    try { localStorage.setItem(k, JSON.stringify(list.slice(0, 500))); } catch (e) {}
+  }
+
+  function favIdFor(c) {
+    c = c || {};
+    var part = c.slug || (c.tmdbId ? String(c.tmdbId) : '') || c.id || '';
+    return (c.source || '') + '|' + part;
+  }
+
+  function favEntryFromCard(c) {
+    c = c || {};
+    return {
+      fid: favIdFor(c),
+      source: c.source || '',
+      slug: c.slug || '',
+      tmdbId: c.tmdbId ? String(c.tmdbId) : '',
+      mediaType: c.mediaType || '',
+      id: String(c.id || ''),
+      title: c.title || 'Untitled',
+      poster: c.poster || c.backdrop || '',
+      type: c.type || '',
+      year: c.year || cardYear(c)
+    };
+  }
+
+  function isMovieFav(fid) {
+    return loadMovieFavs().some(function (f) { return f.fid === fid; });
+  }
+
+  function syncMovieFavs() {
+    var tok = '';
+    try { tok = localStorage.getItem('shamim_auth_token_v1') || ''; } catch (e) {}
+    if (!tok) return;
+    fetch('/api/auth?action=sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok },
+      body: JSON.stringify({ moviesFavorites: loadMovieFavs() })
+    }).catch(function () {});
+  }
+
+  function favAsCard(h) {
+    if (h.source === 'tmdb') return { source: 'tmdb', tmdbId: h.tmdbId || h.id, id: h.id || h.tmdbId, title: h.title, poster: h.poster, backdrop: h.poster, type: h.type, mediaType: h.mediaType, year: h.year };
+    if (h.source === 'mb') return { source: 'mb', id: h.id, title: h.title, poster: h.poster, type: h.type, year: h.year };
+    return { source: 'mlbd', slug: h.slug, id: h.id, title: h.title, poster: h.poster, type: h.type, year: h.year };
+  }
+
+  function updateDetailFavBtn() {
+    var btn = $('mvFavBtn');
+    if (!btn) return;
+    var on = isMovieFav(btn.dataset.fid);
+    btn.classList.toggle('is-fav', on);
+    btn.innerHTML = '<i class="fa-' + (on ? 'solid' : 'regular') + ' fa-heart"></i> ' + (on ? 'Favorited' : 'Add to Favorites');
+  }
+
+  function refreshFavButtons() {
+    Array.prototype.forEach.call(document.querySelectorAll('.mv-fav-btn'), function (el) {
+      var on = isMovieFav(el.dataset.fid);
+      el.classList.toggle('is-fav', on);
+      var ic = el.querySelector('i');
+      if (ic) ic.className = 'fa-' + (on ? 'solid' : 'regular') + ' fa-heart';
+    });
+  }
+
+  function toggleMovieFav(entry) {
+    if (!movieFavKey() || !entry || !entry.fid) return;
+    var list = loadMovieFavs();
+    var idx = -1;
+    for (var i = 0; i < list.length; i++) { if (list[i].fid === entry.fid) { idx = i; break; } }
+    if (idx >= 0) list.splice(idx, 1); else list.unshift(entry);
+    saveMovieFavs(list);
+    syncMovieFavs();
+    refreshFavButtons();
+    updateDetailFavBtn();
+    renderFavorites();
+  }
+
+  function renderFavorites() {
+    var el = $('mvFavorites');
+    if (!el) return;
+    var d = detailEl();
+    if (d && !d.classList.contains('hidden')) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+    var favs = loadMovieFavs();
+    if (!movieFavKey() || !favs.length) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+    var html = '<div class="mv-continue-head"><h2><i class="fa-solid fa-heart"></i>My Favorites</h2>' +
+      '<button type="button" class="mv-cont-clear" id="mvFavClear">Clear all</button></div>' +
+      '<div class="mv-row-scroll">';
+    favs.forEach(function (f, i) {
+      html += '<button class="mv-card mv-card-row" type="button" data-favindex="' + i + '">' +
+        '<span class="mv-poster">' + posterHtml(f) + '<span class="mv-badges">' + badgeHtml(f) + '</span>' +
+        '<span class="mv-fav-btn is-fav" data-favindex="' + i + '" data-fid="' + esc(f.fid) + '" title="Remove from favorites"><i class="fa-solid fa-heart"></i></span>' +
+        '<span class="mv-play-ico"><i class="fa-solid fa-play"></i></span></span>' +
+        '<span class="mv-card-title">' + esc(f.title) + '</span></button>';
+    });
+    html += '</div>';
+    el.innerHTML = html;
+    el.classList.remove('hidden');
+    Array.prototype.forEach.call(el.querySelectorAll('.mv-card[data-favindex]'), function (btn) {
+      btn.addEventListener('click', function () { openDetail(favAsCard(favs[+btn.dataset.favindex])); });
+    });
+    Array.prototype.forEach.call(el.querySelectorAll('.mv-fav-btn'), function (favEl) {
+      favEl.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        toggleMovieFav(favs[+favEl.dataset.favindex]);
+      });
+    });
+    var clear = $('mvFavClear');
+    if (clear) clear.addEventListener('click', function () {
+      saveMovieFavs([]);
+      syncMovieFavs();
+      renderFavorites();
+      refreshFavButtons();
+      updateDetailFavBtn();
+    });
+  }
+
   // ---------------- detail ----------------
   function showDetail(detail, episodes, notice) {
     var b = browseEl();
@@ -500,6 +656,23 @@
     var resumeHtml = resumeEntry
       ? '<button class="mv-secondary" type="button" id="mvResumeBtn"><i class="fa-solid fa-clock-rotate-left"></i> Resume ' + esc(resumeEntry.epLabel || '') + ' &bull; ' + fmtTime(resumeEntry.position) + '</button>'
       : '';
+    var favEntry = null;
+    var favHtml = '';
+    if (movieFavKey()) {
+      favEntry = favEntryFromCard({
+        source: (state.currentCard && state.currentCard.source) || '',
+        slug: (state.currentCard && state.currentCard.slug) || '',
+        tmdbId: (state.currentCard && state.currentCard.tmdbId) || '',
+        mediaType: detail.mediaType || (state.currentCard && state.currentCard.mediaType) || '',
+        id: (state.currentCard && state.currentCard.id) || '',
+        title: detail.title || '',
+        poster: detail.poster || detail.backdrop || '',
+        type: detail.type || (state.currentCard && state.currentCard.type) || '',
+        year: detail.year || ''
+      });
+      var favOn = isMovieFav(favEntry.fid);
+      favHtml = '<button class="mv-secondary mv-fav-detail' + (favOn ? ' is-fav' : '') + '" type="button" id="mvFavBtn" data-fid="' + esc(favEntry.fid) + '"><i class="fa-' + (favOn ? 'solid' : 'regular') + ' fa-heart"></i> ' + (favOn ? 'Favorited' : 'Add to Favorites') + '</button>';
+    }
     var playLabel = eps.length > 1 ? 'Play Episode 1' : (eps.length ? 'Play Now' : 'Stream unavailable');
     d.innerHTML =
       '<div class="mv-detail-top"><button class="mv-back" type="button" id="mvBack"><i class="fa-solid fa-arrow-left"></i> Back to browse</button></div>' +
@@ -514,6 +687,7 @@
           '<div class="mv-detail-actions">' +
             '<button class="mv-primary" type="button" id="mvPlayMain"' + (eps.length ? '' : ' disabled') + '><i class="fa-solid fa-play"></i> ' + playLabel + '</button>' +
             resumeHtml +
+            favHtml +
             (detail.trailer ? '<button class="mv-secondary" type="button" id="mvTrailer"><i class="fa-brands fa-youtube"></i> Trailer</button>' : '') +
           '</div>' +
           (notice ? '<p class="mv-notice">' + esc(notice) + '</p>' : '') +
@@ -525,10 +699,13 @@
       d.classList.add('hidden');
       b.classList.remove('hidden');
       renderContinue();
+      renderFavorites();
     });
     $('mvPlayMain').addEventListener('click', function () { playEpisode(0); });
     var rb = $('mvResumeBtn');
     if (rb) rb.addEventListener('click', function () { playEpisode(resumeEntry.epIndex || 0); });
+    var fb = $('mvFavBtn');
+    if (fb && favEntry) fb.addEventListener('click', function () { toggleMovieFav(favEntry); });
     var tr = $('mvTrailer');
     if (tr) tr.addEventListener('click', function () {
       window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(detail.trailer), '_blank', 'noopener');
@@ -537,6 +714,7 @@
       btn.addEventListener('click', function () { playEpisode(+btn.dataset.ep); });
     });
     renderContinue();
+    renderFavorites();
   }
 
   async function openDetail(card) {
@@ -1000,6 +1178,7 @@
       state.active = true;
       init();
       renderContinue();
+      renderFavorites();
       if (!state.cards.length && !state.loading) loadBrowse('');
     },
     close: function () { state.active = false; closePlayer(); }
