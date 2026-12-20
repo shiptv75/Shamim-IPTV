@@ -43,7 +43,7 @@ const MLBD_HEADERS = {
 
 // TMDB key: set Cloudflare env TMDB_API_KEY, or paste your own free TMDB key here.
 // (DooFlix-style remote config equivalent; their keys are encrypted server-side and not reusable.)
-const TMDB_FALLBACK_KEY = '';
+const TMDB_FALLBACK_KEY = '2031fc6128a95c53452ba031747a1cdf';
 // Stremio addon base URLs (without trailing /manifest.json). Set env
 // STREMIO_ADDON_URLS (comma-separated) or list your addon(s) here.
 const STREMIO_ADDONS_FALLBACK = [
