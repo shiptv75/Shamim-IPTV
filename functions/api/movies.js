@@ -35,6 +35,28 @@ const MB_HEADERS = {
   'X-Real-IP': '103.106.238.10'
 };
 
+// MovieBox mirrors: if the main host rate-limits (HTTP 429), fall through to the next.
+const MB_BASES = [
+  MB_API,
+  'https://themoviebox.xyz/wefeed-h5api-bff',
+  'https://moviebox01.com/wefeed-h5api-bff',
+  'https://moviebox.ph/wefeed-h5api-bff'
+];
+
+async function mbGetJson(path) {
+  let lastError = null;
+  for (const base of MB_BASES) {
+    try {
+      const origin = base.replace(/\/wefeed-h5api-bff$/, '');
+      const headers = { ...MB_HEADERS, Referer: origin + '/', Origin: origin };
+      return await getJson(base + path, headers);
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  throw lastError || new Error('MovieBox request failed.');
+}
+
 const MLBD_HEADERS = {
   'User-Agent': UA,
   'Accept': 'text/html,application/xhtml+xml',
@@ -464,7 +486,7 @@ async function mlbdStream(token) {
 }
 
 async function mbHome() {
-  const data = await getJson(MB_API + '/home', MB_HEADERS);
+  const data = await mbGetJson('/home');
   return { ok: true, source: 'mb', rows: parseMbHome(data.data || data) };
 }
 
@@ -473,7 +495,7 @@ async function mbSearch(q) {
   // The upstream "everyone-search" endpoint returns titles only (no ids), so
   // search the catalog we can actually open: the home rows carry full ids,
   // posters and genres.
-  const data = await getJson(MB_API + '/home', MB_HEADERS);
+  const data = await mbGetJson('/home');
   const rows = parseMbHome(data.data || data);
   const needle = q.toLowerCase();
   const seen = new Set();
@@ -490,7 +512,7 @@ async function mbSearch(q) {
 
 async function mbDetail(id) {
   if (!/^\d+$/.test(id || '')) throw new Error('Invalid movie id.');
-  const data = await getJson(MB_API + '/detail?subjectId=' + encodeURIComponent(id), MB_HEADERS);
+  const data = await mbGetJson('/detail?subjectId=' + encodeURIComponent(id));
   const d = parseMbDetail(data.data || data);
   if (!d) throw new Error('Movie not found.');
   return { ok: true, source: 'mb', detail: d };
@@ -499,8 +521,7 @@ async function mbDetail(id) {
 async function mbStream(id, seep) {
   if (!/^\d+$/.test(id || '')) throw new Error('Invalid movie id.');
   const safeSeep = /^[A-Za-z0-9_,|\-]{1,24}$/.test(seep || '') ? seep : '';
-  const url = MB_API + '/subject/play?subjectId=' + encodeURIComponent(id) + (safeSeep ? '&seep=' + encodeURIComponent(safeSeep) : '');
-  const data = await getJson(url, MB_HEADERS);
+  const data = await mbGetJson('/subject/play?subjectId=' + encodeURIComponent(id) + (safeSeep ? '&seep=' + encodeURIComponent(safeSeep) : ''));
   const d = data.data || {};
   const streams = [].concat(d.streams || [], d.hls || [], d.dash || []);
   const clean = streams.map((s) => ({
