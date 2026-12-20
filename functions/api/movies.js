@@ -41,6 +41,147 @@ const MLBD_HEADERS = {
   'Accept-Language': 'en-US,en;q=0.9'
 };
 
+// TMDB key: set Cloudflare env TMDB_API_KEY, or paste your own free TMDB key here.
+// (DooFlix-style remote config equivalent; their keys are encrypted server-side and not reusable.)
+const TMDB_FALLBACK_KEY = '';
+// Stremio addon base URLs (without trailing /manifest.json). Set env
+// STREMIO_ADDON_URLS (comma-separated) or list your addon(s) here.
+const STREMIO_ADDONS_FALLBACK = [
+  // 'https://your-stremio-addon.example.com',
+];
+const TMDB = 'https://api.themoviedb.org/3';
+let ENV = {};
+
+function tmdbKey() {
+  return String(ENV.TMDB_API_KEY || TMDB_FALLBACK_KEY || '').trim();
+}
+
+function stremioAddons() {
+  const fromEnv = String(ENV.STREMIO_ADDON_URLS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const list = fromEnv.length ? fromEnv : STREMIO_ADDONS_FALLBACK;
+  return list.map((u) => String(u).replace(/\/manifest\.json$/i, '').replace(/\/+$/, '')).filter(Boolean);
+}
+
+async function tmdbGet(path) {
+  const key = tmdbKey();
+  if (!key) throw new Error('TMDB API key is not configured. Add your TMDB key in functions/api/movies.js (TMDB_FALLBACK_KEY) or set TMDB_API_KEY in Cloudflare.');
+  const sep = path.includes('?') ? '&' : '?';
+  return getJson(TMDB + path + sep + 'api_key=' + encodeURIComponent(key) + '&language=en-US', { 'User-Agent': UA, 'Accept': 'application/json' });
+}
+
+function tmdbImg(p, size) {
+  return p ? 'https://image.tmdb.org/t/p/' + size + p : '';
+}
+
+function tmdbCard(r, hintType) {
+  const media = r.media_type || hintType || 'movie';
+  const date = r.release_date || r.first_air_date || '';
+  return {
+    id: 'tmdb-' + r.id,
+    tmdbId: r.id,
+    source: 'tmdb',
+    title: String(r.title || r.name || 'Untitled'),
+    poster: tmdbImg(r.poster_path, 'w500'),
+    backdrop: tmdbImg(r.backdrop_path, 'w780'),
+    year: String(date).slice(0, 4),
+    rating: r.vote_average ? Number(r.vote_average).toFixed(1) : '',
+    language: String(r.original_language || '').toUpperCase(),
+    type: media === 'tv' ? 'Series' : 'Movie',
+    mediaType: media,
+    views: '',
+    updated: ''
+  };
+}
+
+async function tmdbHome() {
+  const [trending, popMovies, topMovies, popTv] = await Promise.all([
+    tmdbGet('/trending/all/week'),
+    tmdbGet('/movie/popular'),
+    tmdbGet('/movie/top_rated'),
+    tmdbGet('/tv/popular')
+  ]);
+  const rows = [
+    { title: 'Trending Now', items: (trending.results || []).slice(0, 20).map((r) => tmdbCard(r)) },
+    { title: 'Popular Movies', items: (popMovies.results || []).slice(0, 20).map((r) => tmdbCard(r, 'movie')) },
+    { title: 'Top Rated Movies', items: (topMovies.results || []).slice(0, 20).map((r) => tmdbCard(r, 'movie')) },
+    { title: 'Popular Series', items: (popTv.results || []).slice(0, 20).map((r) => tmdbCard(r, 'tv')) }
+  ].filter((r) => r.items.length);
+  return { ok: true, source: 'tmdb', rows };
+}
+
+async function tmdbSearch(q) {
+  if (!q) return { ok: true, source: 'tmdb', cards: [] };
+  const d = await tmdbGet('/search/multi?query=' + encodeURIComponent(q) + '&include_adult=false');
+  const cards = (d.results || []).filter((r) => r.media_type === 'movie' || r.media_type === 'tv').map((r) => tmdbCard(r));
+  return { ok: true, source: 'tmdb', cards: cards.slice(0, 60), query: q };
+}
+
+async function tmdbDetail(type, id) {
+  const media = type === 'tv' ? 'tv' : 'movie';
+  if (!/^\d+$/.test(String(id || ''))) throw new Error('Invalid TMDB id.');
+  const [d, ext, credits, videos] = await Promise.all([
+    tmdbGet('/' + media + '/' + id),
+    tmdbGet('/' + media + '/' + id + '/external_ids').catch(() => ({})),
+    tmdbGet('/' + media + '/' + id + '/credits').catch(() => ({})),
+    tmdbGet('/' + media + '/' + id + '/videos').catch(() => ({ results: [] }))
+  ]);
+  const vids = videos.results || [];
+  const trailer = vids.find((v) => v.site === 'YouTube' && (v.type === 'Trailer' || v.type === 'Teaser')) || vids.find((v) => v.site === 'YouTube');
+  return {
+    ok: true,
+    source: 'tmdb',
+    detail: {
+      tmdbId: Number(id),
+      mediaType: media,
+      imdbId: ext.imdb_id || '',
+      title: d.title || d.name || 'Untitled',
+      poster: tmdbImg(d.poster_path, 'w500'),
+      backdrop: tmdbImg(d.backdrop_path, 'w1280'),
+      description: d.overview || '',
+      rating: d.vote_average ? Number(d.vote_average).toFixed(1) : '',
+      year: String(d.release_date || d.first_air_date || '').slice(0, 4),
+      language: String(d.original_language || '').toUpperCase(),
+      type: media === 'tv' ? 'Series' : 'Movie',
+      genres: (d.genres || []).map((g) => g.name),
+      cast: ((credits.cast || []).slice(0, 12)).map((p) => p.name).filter(Boolean),
+      trailer: trailer ? trailer.key : '',
+      seasons: media === 'tv' ? (d.seasons || []).filter((s) => s.season_number > 0).map((s) => ({ season: s.season_number, episodes: s.episode_count || 0 })) : []
+    }
+  };
+}
+
+async function stremioStream(type, id) {
+  const media = type === 'series' ? 'series' : 'movie';
+  const sid = String(id || '').trim();
+  if (!/^tt\d+(:\d+:\d+)?$/.test(sid)) {
+    return { ok: true, source: 'stremio', streams: [], notice: 'This title has no IMDb ID for Stremio lookup.' };
+  }
+  const addons = stremioAddons();
+  if (!addons.length) {
+    return { ok: true, source: 'stremio', streams: [], notice: 'No Stremio addon configured. Add an addon URL in functions/api/movies.js (STREMIO_ADDONS_FALLBACK) or set STREMIO_ADDON_URLS in Cloudflare env.' };
+  }
+  const found = [];
+  for (const base of addons) {
+    try {
+      const data = await getJson(base + '/stream/' + media + '/' + encodeURIComponent(sid) + '.json', { 'User-Agent': UA, 'Accept': 'application/json' });
+      (data.streams || []).forEach((s) => {
+        const url = String(s.url || '').trim();
+        if (!/^https?:\/\//i.test(url)) return; // torrent/magnet streams cannot play in a browser
+        const label = [s.name, s.title].filter(Boolean).join(' ');
+        const qm = label.match(/(\d{3,4})p/i);
+        found.push({
+          url: url,
+          name: s.name || 'Stream',
+          title: s.title || '',
+          quality: qm ? qm[1] + 'p' : (s.quality || ''),
+          type: /\.m3u8($|\?)/i.test(url) ? 'hls' : 'mp4'
+        });
+      });
+    } catch (e) {}
+  }
+  return { ok: true, source: 'stremio', streams: found, notice: found.length ? '' : 'No direct stream found from the configured addon(s) right now.' };
+}
+
 function json(obj, status) {
   return new Response(JSON.stringify(obj), {
     status: status || 200,
@@ -364,6 +505,7 @@ async function mbStream(id, seep) {
 
 export async function onRequest(context) {
   const { request } = context;
+  ENV = context.env || {};
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
 
   const url = new URL(request.url);
@@ -374,6 +516,7 @@ export async function onRequest(context) {
   const token = String(url.searchParams.get('token') || '').trim();
   const seep = String(url.searchParams.get('seep') || '').trim();
   const g = String(url.searchParams.get('g') || '').trim();
+  const type = String(url.searchParams.get('type') || '').toLowerCase();
 
   try {
     switch (action) {
@@ -386,6 +529,10 @@ export async function onRequest(context) {
       case 'mb-search': return json(await mbSearch(q));
       case 'mb-detail': return json(await mbDetail(id));
       case 'mb-stream': return json(await mbStream(id, seep));
+      case 'tmdb-home': return json(await tmdbHome());
+      case 'tmdb-search': return json(await tmdbSearch(q));
+      case 'tmdb-detail': return json(await tmdbDetail(type, id));
+      case 'stremio-stream': return json(await stremioStream(type, id));
       default: return fail('Unknown movies action.', 400);
     }
   } catch (e) {
