@@ -8,7 +8,7 @@
 
   var API = '/api/movies';
   var state = {
-    source: 'mlbd',
+    source: 'all',
     category: 'all',
     year: 'all',
     cards: [],
@@ -79,6 +79,8 @@
     if (item.type) bits.push('<span class="mv-badge type">' + esc(item.type) + '</span>');
     if (item.year) bits.push('<span class="mv-badge year">' + esc(item.year) + '</span>');
     if (item.rating) bits.push('<span class="mv-badge rate"><i class="fa-solid fa-star"></i> ' + esc(item.rating) + '</span>');
+    var srcLabel = { mlbd: 'MLBD', mb: 'MovieBox', tmdb: 'TMDB' }[item.source];
+    if (srcLabel) bits.push('<span class="mv-badge src src-' + esc(item.source) + '">' + srcLabel + '</span>');
     return bits.join('');
   }
 
@@ -118,10 +120,10 @@
         var title = String(c.title || '').toLowerCase();
         var lang = String(c.language || '').toLowerCase();
         var views = Number(c.views && c.views.replace ? c.views.replace(/[^0-9.]/g, '') : 0) || 0;
-        if (state.category === 'trending') return views > 0;
-        if (state.category === 'top') return views > 0;
+        if (state.category === 'trending') return true; // sorted below by views
+        if (state.category === 'top') return true; // sorted below by views
         if (state.category === 'new-release') return true;
-        if (state.category === 'bollywood') return /hindi|bollywood/.test(lang) || /bollywood|hind[ai]/i.test(title);
+        if (state.category === 'bollywood') return /hindi|bollywood/.test(lang) || lang === 'hi' || /bollywood|hind[ai]/i.test(title);
         if (state.category === 'action') return /action/.test(title) || /action/.test(t);
         if (state.category === 'comedy') return /comedy/.test(title) || /comedy/.test(t);
         if (state.category === 'drama') return /drama/.test(t) || /drama/.test(title);
@@ -216,7 +218,7 @@
     var entry = {
       key: state.currentKey + '|' + state.episodeIndex + '|' + (ep.label || ''),
       detailKey: state.currentKey,
-      source: state.source,
+      source: (state.currentCard && state.currentCard.source) || state.source,
       title: (state.detail && state.detail.title) || (state.currentCard && state.currentCard.title) || 'Untitled',
       poster: (state.detail && state.detail.poster) || (state.currentCard && state.currentCard.poster) || '',
       slug: (state.currentCard && state.currentCard.slug) || '',
@@ -391,6 +393,41 @@
     return data;
   }
 
+  // Merge cards from several sources, de-duplicated by source + id/slug.
+  function mergeCards(lists) {
+    var seen = {};
+    var out = [];
+    (lists || []).forEach(function (list) {
+      (list || []).forEach(function (c) {
+        var k = (c.source || '') + '|' + (c.slug || c.id || c.tmdbId || c.title);
+        if (seen[k]) return;
+        seen[k] = 1;
+        out.push(c);
+      });
+    });
+    return out;
+  }
+
+  async function safeApi(action, params) {
+    try { return await api(action, params); } catch (e) { return null; }
+  }
+
+  function flattenRows(rows) {
+    var out = [];
+    (rows || []).forEach(function (r) { (r.items || []).forEach(function (c) { out.push(c); }); });
+    return out;
+  }
+
+  // MovieBox genre filtering from its home catalog (genre field / title keywords).
+  async function mbGenreCards(cat) {
+    var h = await safeApi('mb-home', {});
+    if (!h) return [];
+    return flattenRows(h.rows).filter(function (c) {
+      var hay = ((c.genre || '') + ' ' + String(c.title || '')).toLowerCase();
+      return hay.indexOf(cat) >= 0;
+    });
+  }
+
   async function loadBrowse(query) {
     if (state.loading) return;
     state.loading = true;
@@ -398,40 +435,44 @@
     var b0 = browseEl();
     if (b0) b0.innerHTML = '';
     try {
-      if (state.source === 'mlbd') {
-        if (!query && (state.category === 'action' || state.category === 'comedy')) {
-          // Browse cards carry no genre, so fetch MovieLinkBD genre page server-side.
-          var mg = await api('mlbd-genre', { g: state.category });
-          state.cards = mg.cards || [];
-          state.genreFor = state.category;
-        } else {
-          state.genreFor = null;
-          var ml = await api(query ? 'mlbd-search' : 'mlbd-home', query ? { q: query } : {});
-          state.cards = ml.cards || [];
-        }
+      state.genreFor = null;
+      state.mbRows = null;
+      state.tmdbRows = null;
+      if (query) {
+        // Search every source in parallel and merge the results.
+        var sr = await Promise.all([
+          safeApi('mlbd-search', { q: query }),
+          safeApi('mb-search', { q: query }),
+          safeApi('tmdb-search', { q: query })
+        ]);
+        state.cards = mergeCards(sr.map(function (r) { return r && r.cards; }));
         renderCards(state.cards);
-      } else if (state.source === 'tmdb') {
-        if (query) {
-          state.tmdbRows = null;
-          var ts = await api('tmdb-search', { q: query });
-          state.cards = ts.cards || [];
-          renderCards(state.cards);
-        } else {
-          var th = await api('tmdb-home');
-          renderMbRows(th.rows || []);
-        }
+      } else if (state.category === 'action' || state.category === 'comedy') {
+        // Genre lists are server-filtered per source, then merged.
+        var gid = state.category === 'action' ? '28' : '35';
+        var gr = await Promise.all([
+          safeApi('mlbd-genre', { g: state.category }),
+          safeApi('tmdb-discover', { g: gid }),
+          mbGenreCards(state.category)
+        ]);
+        state.cards = mergeCards([gr[0] && gr[0].cards, gr[1] && gr[1].cards, gr[2]]);
+        state.genreFor = state.category;
+        renderCards(state.cards);
       } else {
-        if (query) {
-          state.mbRows = null;
-          var ms = await api('mb-search', { q: query });
-          state.cards = ms.cards || [];
-          renderCards(state.cards);
-        } else {
-          var mh = await api('mb-home');
-          renderMbRows(mh.rows || []);
-        }
+        // Home: merge MovieLinkBD + MovieBox + TMDB into one grid.
+        var hr = await Promise.all([
+          safeApi('mlbd-home', {}),
+          safeApi('mb-home', {}),
+          safeApi('tmdb-home', {})
+        ]);
+        state.cards = mergeCards([
+          hr[0] && hr[0].cards,
+          flattenRows(hr[1] && hr[1].rows),
+          flattenRows(hr[2] && hr[2].rows)
+        ]);
+        renderCards(state.cards);
       }
-      setStatus('');
+      setStatus(state.cards.length ? '' : 'No titles found. Try a different search.');
     } catch (e) {
       setStatus(e.message || 'Unable to load movies.', true);
     } finally {
@@ -786,28 +827,6 @@
   }
 
   // ---------------- setup ----------------
-  function setSource(source) {
-    if (source !== 'mlbd' && source !== 'mb' && source !== 'tmdb') return;
-    state.source = source;
-    Array.prototype.forEach.call(document.querySelectorAll('.mv-tab'), function (t) {
-      var on = t.dataset.source === source;
-      t.classList.toggle('active', on);
-      t.setAttribute('aria-selected', String(on));
-    });
-    var input = $('mvSearch');
-    if (input) { input.value = ''; input.placeholder = source === 'mlbd' ? 'Search MovieLinkBD…' : (source === 'tmdb' ? 'Search TMDB…' : 'Search MovieBox…'); }
-    state.cards = [];
-    state.mbRows = null;
-    state.tmdbRows = null;
-    loadBrowse('');
-  }
-
-  function currentRows() {
-    if (state.source === 'tmdb') return state.tmdbRows;
-    if (state.source === 'mb') return state.mbRows;
-    return null;
-  }
-
   function setCategory(cat) {
     var valid = ['all','trending','new-release','top','bollywood','action','comedy','drama','movie','series','anime'];
     if (valid.indexOf(cat) < 0) return;
@@ -817,11 +836,7 @@
       t.classList.toggle('active', on);
       t.setAttribute('aria-selected', String(on));
     });
-    var hasSearch = false;
-    try { hasSearch = !!($('mvSearch') && $('mvSearch').value.trim()); } catch (e) {}
-    if (!hasSearch && currentRows()) {
-      renderMbRows(currentRows());
-    } else if (state.source === 'mlbd' && (cat === 'action' || cat === 'comedy' || cat === 'all')) {
+    if (cat === 'action' || cat === 'comedy' || cat === 'all') {
       loadBrowse('');
     } else {
       renderCards(state.cards);
@@ -830,16 +845,10 @@
 
   function setYear(y) {
     state.year = y || 'all';
-    var hasSearch = false;
-    try { hasSearch = !!($('mvSearch') && $('mvSearch').value.trim()); } catch (e) {}
-    if (!hasSearch && currentRows()) renderMbRows(currentRows());
-    else renderCards(state.cards);
+    renderCards(state.cards);
   }
 
   function bind() {
-    Array.prototype.forEach.call(document.querySelectorAll('.mv-tab'), function (t) {
-      t.addEventListener('click', function () { setSource(t.dataset.source); });
-    });
     // category tabs
     Array.prototype.forEach.call(document.querySelectorAll('.mv-cat'), function (t) {
       t.addEventListener('click', function () { setCategory(t.dataset.cat); });
@@ -981,7 +990,8 @@
     if (state.initialized) return;
     state.initialized = true;
     bind();
-    setSource('mlbd');
+    renderContinue();
+    loadBrowse('');
   }
 
   window.ShamimMovies = {
