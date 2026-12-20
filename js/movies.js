@@ -13,6 +13,7 @@
     year: 'all',
     cards: [],
     mbRows: null,
+    tmdbRows: null,
     detail: null,
     episodes: [],
     episodeIndex: 0,
@@ -221,6 +222,7 @@
       slug: (state.currentCard && state.currentCard.slug) || '',
       id: (state.currentCard && state.currentCard.id) || '',
       type: (state.currentCard && state.currentCard.type) || '',
+      tmdbId: (state.currentCard && state.currentCard.tmdbId) || '',
       epIndex: state.episodeIndex,
       epLabel: ep.label || ('Episode ' + (state.episodeIndex + 1)),
       position: Math.round(v.currentTime),
@@ -293,9 +295,14 @@
 
   async function resumeEntry(h) {
     if (!h) return;
-    var card = h.source === 'mb'
-      ? { source: 'mb', id: h.id, title: h.title, poster: h.poster, type: h.type }
-      : { source: 'mlbd', slug: h.slug, id: h.id, title: h.title, poster: h.poster, type: h.type };
+    var card;
+    if (h.source === 'tmdb') {
+      card = { source: 'tmdb', tmdbId: h.tmdbId || h.id, id: h.tmdbId || h.id, title: h.title, poster: h.poster, type: h.type };
+    } else if (h.source === 'mb') {
+      card = { source: 'mb', id: h.id, title: h.title, poster: h.poster, type: h.type };
+    } else {
+      card = { source: 'mlbd', slug: h.slug, id: h.id, title: h.title, poster: h.poster, type: h.type };
+    }
     state.pendingResume = h;
     await openDetail(card);
     if (state.currentKey === h.detailKey) playEpisode(h.epIndex || 0);
@@ -342,6 +349,7 @@
     detailEl().classList.add('hidden');
     browseEl().classList.remove('hidden');
     state.mbRows = rows || [];
+    if (state.source === 'tmdb') state.tmdbRows = rows || [];
     var allFlat = [];
     (rows || []).forEach(function (row) { (row.items || []).forEach(function (c) { allFlat.push(c); }); });
     fillYearOptions(allFlat);
@@ -400,6 +408,16 @@
           state.cards = ml.cards || [];
         }
         renderCards(state.cards);
+      } else if (state.source === 'tmdb') {
+        if (query) {
+          state.tmdbRows = null;
+          var ts = await api('tmdb-search', { q: query });
+          state.cards = ts.cards || [];
+          renderCards(state.cards);
+        } else {
+          var th = await api('tmdb-home');
+          renderMbRows(th.rows || []);
+        }
       } else {
         if (query) {
           state.mbRows = null;
@@ -500,6 +518,36 @@
           trailer: det.trailer,
           description: ''
         }, eps, st.notready ? 'This stream is still being prepared. Try again shortly.' : '');
+      } else if (card.source === 'tmdb' || state.source === 'tmdb') {
+        var mediaType = card.mediaType || (String(card.type || '').toLowerCase().indexOf('series') >= 0 ? 'tv' : 'movie');
+        var td = await api('tmdb-detail', { type: mediaType, id: card.tmdbId || String(card.id || '').replace(/^tmdb-/, '') });
+        state.detail = td.detail;
+        var det2 = td.detail;
+        det2.languages = det2.language;
+        state.currentKey = 'tmdb|' + det2.tmdbId;
+        state.currentCard = { source: 'tmdb', tmdbId: det2.tmdbId, id: String(det2.tmdbId), title: det2.title || card.title || '', poster: det2.poster || card.poster || '', type: det2.type || card.type || '' };
+        var eps2 = [];
+        var notice2 = '';
+        if (!det2.imdbId) {
+          notice2 = 'No IMDb ID found for this title, so addon streams are unavailable.';
+        } else if (mediaType === 'tv') {
+          // Series episodes stream lazily per episode (Stremio id tt...:season:episode).
+          (det2.seasons || []).forEach(function (sn) {
+            for (var ei = 1; ei <= Math.min(sn.episodes || 0, 100); ei++) {
+              eps2.push({ label: 'S' + sn.season + ' E' + ei, stremioId: det2.imdbId + ':' + sn.season + ':' + ei, master: '', mp4: '' });
+              if (eps2.length >= 250) break;
+            }
+          });
+          if (!eps2.length) notice2 = 'No episodes listed for this series.';
+        } else {
+          setStatus('Checking streams…');
+          var sst = await api('stremio-stream', { type: 'movie', id: det2.imdbId });
+          eps2 = (sst.streams || []).map(function (s) {
+            return { label: (s.quality || s.name || 'Stream'), master: s.type === 'hls' ? s.url : '', mp4: s.type === 'mp4' ? s.url : '' };
+          });
+          notice2 = sst.notice || '';
+        }
+        showDetail(det2, eps2, notice2);
       } else {
         var md = await api('mb-detail', { id: card.id });
         state.detail = md.detail;
@@ -595,7 +643,7 @@
     if (btn) btn.classList.add('hidden');
   }
 
-  function playEpisode(index) {
+  async function playEpisode(index) {
     saveProgress();
     state._resumeDone = '';
     var eps = state.episodes || [];
@@ -603,6 +651,16 @@
     index = (index + eps.length) % eps.length;
     state.episodeIndex = index;
     var ep = eps[index];
+    // TMDB series episodes resolve their Stremio stream on demand.
+    if (ep.stremioId && !ep.mp4 && !ep.master) {
+      setStatus('Loading stream…');
+      var st2 = null;
+      try { st2 = await api('stremio-stream', { type: 'series', id: ep.stremioId }); } catch (e2) {}
+      var first = st2 && st2.streams && st2.streams[0];
+      if (!first) { setStatus('No stream available for this episode.', true); return; }
+      if (first.type === 'hls') ep.master = first.url; else ep.mp4 = first.url;
+      setStatus('');
+    }
     // Try direct MP4 fallback first (many MovieLinkBD episodes have mp4 URLs)
     var mp4Url = ep.mp4;
     var hlsUrl = ep.master;
@@ -727,7 +785,7 @@
 
   // ---------------- setup ----------------
   function setSource(source) {
-    if (source !== 'mlbd' && source !== 'mb') return;
+    if (source !== 'mlbd' && source !== 'mb' && source !== 'tmdb') return;
     state.source = source;
     Array.prototype.forEach.call(document.querySelectorAll('.mv-tab'), function (t) {
       var on = t.dataset.source === source;
@@ -735,10 +793,17 @@
       t.setAttribute('aria-selected', String(on));
     });
     var input = $('mvSearch');
-    if (input) { input.value = ''; input.placeholder = source === 'mlbd' ? 'Search MovieLinkBD…' : 'Search MovieBox…'; }
+    if (input) { input.value = ''; input.placeholder = source === 'mlbd' ? 'Search MovieLinkBD…' : (source === 'tmdb' ? 'Search TMDB…' : 'Search MovieBox…'); }
     state.cards = [];
     state.mbRows = null;
+    state.tmdbRows = null;
     loadBrowse('');
+  }
+
+  function currentRows() {
+    if (state.source === 'tmdb') return state.tmdbRows;
+    if (state.source === 'mb') return state.mbRows;
+    return null;
   }
 
   function setCategory(cat) {
@@ -752,8 +817,8 @@
     });
     var hasSearch = false;
     try { hasSearch = !!($('mvSearch') && $('mvSearch').value.trim()); } catch (e) {}
-    if (state.source === 'mb' && state.mbRows && !hasSearch) {
-      renderMbRows(state.mbRows);
+    if (!hasSearch && currentRows()) {
+      renderMbRows(currentRows());
     } else if (state.source === 'mlbd' && (cat === 'action' || cat === 'comedy' || cat === 'all')) {
       loadBrowse('');
     } else {
@@ -765,7 +830,7 @@
     state.year = y || 'all';
     var hasSearch = false;
     try { hasSearch = !!($('mvSearch') && $('mvSearch').value.trim()); } catch (e) {}
-    if (state.source === 'mb' && state.mbRows && !hasSearch) renderMbRows(state.mbRows);
+    if (!hasSearch && currentRows()) renderMbRows(currentRows());
     else renderCards(state.cards);
   }
 
