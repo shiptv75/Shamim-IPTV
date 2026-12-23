@@ -28,7 +28,9 @@
     currentKey: '',
     currentCard: null,
     pendingResume: null,
-    _lastHistPos: -99
+    _lastHistPos: -99,
+    isSeries: false,
+    _introDone: false
   };
 
   function $(id) { return document.getElementById(id); }
@@ -645,6 +647,7 @@
     d.classList.remove('hidden');
     var eps = episodes || [];
     state.episodes = eps;
+    state.isSeries = String(detail.type || '').toLowerCase().indexOf('series') >= 0;
 
     var epHtml = eps.length
       ? '<div class="mv-ep-grid">' + eps.map(function (e, i) {
@@ -822,6 +825,7 @@
       var pct = (v.currentTime / v.duration) * 100;
       p.value = isNaN(pct) ? 0 : pct;
     }
+    updateSkipButton();
   }
 
   function seekTo(pct) {
@@ -855,11 +859,27 @@
     if (tag) tag.classList.toggle('hidden', !state.muted);
   }
 
+  // Skip Intro (series only): standard opening window, CineNova-style.
+  // Sources carry no intro markers, so the button shows from 5s to 85s into
+  // an episode and seeks to the end of the intro when clicked.
+  var INTRO_START = 5;
+  var INTRO_END = 85;
+
+  function updateSkipButton() {
+    var btn = $('mvSkipIntro');
+    if (!btn) return;
+    var v = videoEl();
+    var show = !!(v && state.isSeries && !state._introDone && v.duration > 180 &&
+      v.currentTime >= INTRO_START && v.currentTime < INTRO_END);
+    btn.classList.toggle('hidden', !show);
+    if (show) btn.textContent = 'Skip Intro +' + Math.ceil(INTRO_END - v.currentTime) + 's';
+  }
+
   function skipIntro() {
     var v = videoEl();
-    if (!v || !v.duration) return;
-    var target = Math.min(v.currentTime + state.skipSeconds, v.duration - 1);
-    v.currentTime = target;
+    if (!v) return;
+    state._introDone = true;
+    try { v.currentTime = Math.min(INTRO_END, (v.duration || INTRO_END) - 1); } catch (e) {}
     var btn = $('mvSkipIntro');
     if (btn) btn.classList.add('hidden');
   }
@@ -867,6 +887,7 @@
   async function playEpisode(index) {
     saveProgress();
     state._resumeDone = '';
+    state._introDone = false;
     var eps = state.episodes || [];
     if (!eps.length) return;
     index = (index + eps.length) % eps.length;
