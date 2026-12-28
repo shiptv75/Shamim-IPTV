@@ -551,24 +551,26 @@
     card.className = "le-card" + (channel.liveStatus === "off" ? " is-off" : "");
     card.dataset.leId = channel.id;
     var initials = channel.name.slice(0, 2).toUpperCase();
-    function flagImg(logo, team) {
+    function flagCell(logo, team) {
       var ini = String(team || "?").slice(0, 2).toUpperCase();
-      return '<span class="le-flag"><img src="' + esc(logo) + '" alt="' + esc(team || "") + '" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML=\'<span class=&quot;chan-logo-fallback&quot;>' + esc(ini) + '</span>\'"></span>';
+      return '<div class="le-team"><span class="le-flag"><img src="' + esc(logo) + '" alt="' + esc(team || "") + '" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML=\'<span class=&quot;chan-logo-fallback&quot;>' + esc(ini) + '</span>\'"></span>' +
+        '<span class="le-team-name" title="' + esc(team || "") + '">' + esc(team || "") + "</span></div>";
     }
     var logoHtml;
-    if (channel.logo1 && channel.logo2) {
-      // Sportz matches: show both teams' flags so the fixture is clear at a glance.
-      logoHtml = '<div class="le-flags">' + flagImg(channel.logo1, channel.team1) +
-        '<span class="le-vs">VS</span>' + flagImg(channel.logo2, channel.team2) + "</div>";
+    var dual = !!(channel.logo1 && channel.logo2);
+    if (dual) {
+      // Sportz matches: both teams side by side with names, Sportz-tab style.
+      logoHtml = '<div class="le-flags">' + flagCell(channel.logo1, channel.team1) +
+        '<span class="le-vs">VS</span>' + flagCell(channel.logo2, channel.team2) + "</div>";
     } else {
       logoHtml = channel.logo
         ? '<img src="' + esc(channel.logo) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML=\'<div class=&quot;chan-logo-fallback&quot;>' + esc(initials) + '</div>\'">'
         : '<div class="chan-logo-fallback">' + esc(initials) + "</div>";
     }
     card.innerHTML =
-      '<div class="le-logo"><span class="le-badge status-' + channel.liveStatus + '" title="Stream status: ' +
+      '<div class="le-logo' + (dual ? " le-logo-dual" : " le-logo-single") + '"><span class="le-badge status-' + channel.liveStatus + '" title="Stream status: ' +
       channel.liveStatus + '">' + statusLabel(channel.liveStatus) + "</span>" + logoHtml + "</div>" +
-      '<div class="le-name">' + esc(channel.name) + "</div>" +
+      (dual ? "" : '<div class="le-name">' + esc(channel.name) + "</div>") +
       '<div class="le-group">' + esc(channel.group || "Others") + "</div>";
     card.addEventListener("click", function () {
       if (channel.sportzMatchId && typeof window.shamimSportzOpenMatch === "function") {
