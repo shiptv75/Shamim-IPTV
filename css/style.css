@@ -2838,6 +2838,24 @@ body.sz-playing{ overflow:hidden; }
 
 /* ---- banner ads ---- */
 .site-banner{max-width:1360px;margin:10px auto 0;padding:0 16px}
+
+/* ---- Admin mode (logged-in admin account only) ---- */
+.admin-mode-btn.hidden{ display:none; }
+.admin-mode-btn.on{ color:#fff; border-color:var(--sig); background:linear-gradient(135deg,var(--sig),var(--sig-2)); box-shadow:0 8px 20px -12px rgba(0,201,122,.8); }
+.chan-admin-bar{
+  position:absolute; top:6px; right:76px; z-index:4;
+  display:flex; gap:5px;
+}
+.chan-admin-btn{
+  width:28px; height:28px; display:grid; place-items:center; border-radius:8px;
+  background:rgba(2,6,16,.78); color:#fff; border:1px solid rgba(255,255,255,.28);
+  font-size:12px; cursor:pointer;
+}
+.chan-admin-btn:hover{ border-color:var(--sig); color:var(--sig); }
+.chan-admin-btn.on-hide{ color:#fbbf24; border-color:rgba(251,191,36,.7); }
+.chan-admin-btn.on-new{ color:#fb7185; border-color:rgba(251,113,133,.7); }
+.chan-admin-btn.spinning i{ animation: shamim-spin 1s linear infinite; }
+@keyframes shamim-spin{ to{ transform:rotate(360deg); } }
 .site-banner.hidden{display:none !important}
 .site-banner-inner{position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--surface);box-shadow:0 10px 28px rgba(0,0,0,.16)}
 .site-banner-link{display:block;line-height:0}
