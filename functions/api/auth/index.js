@@ -27,6 +27,7 @@ export async function onRequest(context) {
   if (!db) return json({ ok: false, error: 'Database is not configured. Add a D1 binding named DB.' }, 500);
 
   await ensureSchema(db);
+  await promoteBuiltinAdmin(db);
 
   try {
     if (action === 'register' && request.method === 'POST') return await handleRegister(request, db, json);
@@ -34,6 +35,31 @@ export async function onRequest(context) {
     if (action === 'logout' && request.method === 'POST') return await handleLogout(request, db, json);
     if (action === 'me' && request.method === 'GET') return await handleMe(request, db, json);
     if (action === 'sync' && request.method === 'POST') return await handleSync(request, db, json);
+    if (action === 'overrides' && request.method === 'GET') {
+      const overrides = await getAdminOverrides(db);
+      return json({ ok: true, overrides });
+    }
+    if (action === 'admin-set' && request.method === 'POST') {
+      const admin = await requireAdmin(request, db);
+      if (!admin) return json({ ok: false, error: 'Admin only.' }, 403);
+      const body = await readJson(request);
+      const channelId = String(body.channelId || '').trim().slice(0, 300);
+      if (!channelId) return json({ ok: false, error: 'channelId is required.' }, 400);
+      const hidden = body.hidden ? 1 : 0;
+      const isNew = body.isNew ? 1 : 0;
+      const now = Date.now();
+      if (!hidden && !isNew) {
+        await db.prepare('DELETE FROM channel_overrides WHERE channel_id = ?').bind(channelId).run();
+      } else {
+        await db.prepare(
+          `INSERT INTO channel_overrides (channel_id, hidden, is_new, updated_at, updated_by)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(channel_id) DO UPDATE SET hidden = excluded.hidden, is_new = excluded.is_new, updated_at = excluded.updated_at, updated_by = excluded.updated_by`
+        ).bind(channelId, hidden, isNew, now, admin.id).run();
+      }
+      const overrides = await getAdminOverrides(db);
+      return json({ ok: true, overrides });
+    }
     return json({ ok: false, error: 'Not found' }, 404);
   } catch (err) {
     return json({ ok: false, error: 'Server error', detail: String(err && err.message || err) }, 500);
@@ -48,6 +74,7 @@ async function ensureSchema(db) {
       username_lc TEXT NOT NULL UNIQUE,
       pass_salt TEXT NOT NULL,
       pass_hash TEXT NOT NULL,
+      is_admin INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL
     )`),
     db.prepare(`CREATE TABLE IF NOT EXISTS sessions (
@@ -68,6 +95,40 @@ async function ensureSchema(db) {
   ]);
   // Migration for databases created before movies favorites existed.
   try { await db.prepare("ALTER TABLE user_data ADD COLUMN movies_fav_json TEXT NOT NULL DEFAULT '[]'").run(); } catch (e) {}
+  // Admin role + admin-managed overrides (hidden channels / NEW tags).
+  try { await db.prepare("ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0").run(); } catch (e) {}
+  await db.prepare(`CREATE TABLE IF NOT EXISTS channel_overrides (
+      channel_id TEXT PRIMARY KEY,
+      hidden INTEGER NOT NULL DEFAULT 0,
+      is_new INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL,
+      updated_by INTEGER
+    )`).run();
+}
+
+// The built-in admin account name (created via register, promoted here).
+const ADMIN_USERNAME_LC = 'shamimadmin';
+
+async function promoteBuiltinAdmin(db) {
+  try {
+    await db.prepare('UPDATE users SET is_admin = 1 WHERE username_lc = ?').bind(ADMIN_USERNAME_LC).run();
+  } catch (e) {}
+}
+
+async function getAdminOverrides(db) {
+  const rows = await db.prepare('SELECT channel_id, hidden, is_new FROM channel_overrides').all();
+  const out = {};
+  (rows.results || []).forEach((r) => {
+    out[r.channel_id] = { hidden: !!r.hidden, isNew: !!r.is_new };
+  });
+  return out;
+}
+
+async function requireAdmin(request, db) {
+  const auth = await getAuthUser(request, db);
+  if (!auth) return null;
+  if (!auth.isAdmin) return null;
+  return auth;
 }
 
 function normUsername(name) {
@@ -130,7 +191,7 @@ async function getAuthUser(request, db) {
   if (!token) return null;
   const tokenHash = await sha256Hex(token);
   const row = await db.prepare(
-    `SELECT s.token_hash, s.expires_at, u.id, u.username, u.created_at
+    `SELECT s.token_hash, s.expires_at, u.id, u.username, u.is_admin, u.created_at
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ?`
   ).bind(tokenHash).first();
@@ -139,7 +200,7 @@ async function getAuthUser(request, db) {
     await db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(tokenHash).run();
     return null;
   }
-  return { id: row.id, username: row.username, createdAt: row.created_at, tokenHash };
+  return { id: row.id, username: row.username, isAdmin: !!row.is_admin, createdAt: row.created_at, tokenHash };
 }
 
 async function readJson(request) {
@@ -246,11 +307,14 @@ async function handleRegister(request, db, json) {
   const res = await db.prepare('INSERT INTO users (username, username_lc, pass_salt, pass_hash, created_at) VALUES (?, ?, ?, ?, ?)')
     .bind(username, username.toLowerCase(), salt, passHash, now).run();
   const userId = res.meta && res.meta.last_row_id ? res.meta.last_row_id : (await db.prepare('SELECT id FROM users WHERE username_lc = ?').bind(username.toLowerCase()).first()).id;
+  if (username.toLowerCase() === ADMIN_USERNAME_LC) {
+    await db.prepare('UPDATE users SET is_admin = 1 WHERE id = ?').bind(userId).run();
+  }
   await db.prepare('INSERT INTO user_data (user_id, favorites_json, history_json, movies_fav_json, updated_at) VALUES (?, ?, ?, ?, ?)')
     .bind(userId, JSON.stringify(cleanFavorites(body.favorites || [])), JSON.stringify(cleanHistory(body.history || [])), JSON.stringify(cleanMoviesFavorites(body.moviesFavorites || [])), now).run();
   const session = await makeSession(db, userId);
   const data = await getUserData(db, userId);
-  return json({ ok: true, user: { username, createdAt: now }, token: session.token, expiresAt: session.expiresAt, ...data });
+  return json({ ok: true, user: { username, isAdmin: username.toLowerCase() === ADMIN_USERNAME_LC, createdAt: now }, token: session.token, expiresAt: session.expiresAt, ...data });
 }
 
 async function handleLogin(request, db, json) {
@@ -258,14 +322,14 @@ async function handleLogin(request, db, json) {
   const username = normUsername(body.username);
   const password = String(body.password || '');
   if (!username || !password) return json({ ok: false, error: 'Enter your username and password.' }, 400);
-  const user = await db.prepare('SELECT id, username, pass_salt, pass_hash, created_at FROM users WHERE username_lc = ?')
+  const user = await db.prepare('SELECT id, username, pass_salt, pass_hash, is_admin, created_at FROM users WHERE username_lc = ?')
     .bind(username.toLowerCase()).first();
   if (!user) return json({ ok: false, error: 'No account found. Check your username or create a new account.' }, 404);
   const passHash = await hashPassword(password, user.pass_salt);
   if (passHash !== user.pass_hash) return json({ ok: false, error: 'Wrong password. Try again.' }, 401);
   const session = await makeSession(db, user.id);
   const data = await getUserData(db, user.id);
-  return json({ ok: true, user: { username: user.username, createdAt: user.created_at }, token: session.token, expiresAt: session.expiresAt, ...data });
+  return json({ ok: true, user: { username: user.username, isAdmin: !!user.is_admin, createdAt: user.created_at }, token: session.token, expiresAt: session.expiresAt, ...data });
 }
 
 async function handleLogout(request, db, json) {
@@ -280,7 +344,7 @@ async function handleMe(request, db, json) {
   const auth = await getAuthUser(request, db);
   if (!auth) return json({ ok: false, error: 'Not logged in.' }, 401);
   const data = await getUserData(db, auth.id);
-  return json({ ok: true, user: { username: auth.username, createdAt: auth.createdAt }, ...data });
+  return json({ ok: true, user: { username: auth.username, isAdmin: !!auth.isAdmin, createdAt: auth.createdAt }, ...data });
 }
 
 async function handleSync(request, db, json) {
