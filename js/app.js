@@ -356,10 +356,68 @@ const AUTH_API = "/api/auth";
 let _accountWired = false;
 let _userCacheReady = false;
 let _cachedUser = null;
+let _cachedIsAdmin = false;
+let _channelOverrides = {};
+const OVERRIDES_CACHE_KEY = "shamim_channel_overrides_v1";
+// Active admin-mode toggle (only ever true for the signed-in admin account).
+let _adminMode = false;
+
+function isAdminUser() {
+  if (!_cachedUser) return false;
+  try {
+    const ses = loadJSON(AUTH_SESSION_KEY, null);
+    return !!(ses && ses.isAdmin);
+  } catch { return _cachedIsAdmin; }
+}
+function adminModeOn() { return _adminMode && isAdminUser(); }
+
+async function loadOverrides() {
+  try {
+    const cached = loadJSON(OVERRIDES_CACHE_KEY, null);
+    if (cached && typeof cached === "object") _channelOverrides = cached;
+  } catch {}
+  applyOverridesToChannels();
+  try {
+    const r = await fetch(AUTH_API + "?action=overrides", { headers: { "Content-Type": "application/json" } });
+    const data = await r.json().catch(() => null);
+    if (data && data.ok && data.overrides) {
+      _channelOverrides = data.overrides;
+      try { saveJSON(OVERRIDES_CACHE_KEY, _channelOverrides); } catch {}
+      applyOverridesToChannels();
+    }
+  } catch {}
+}
+
+function applyOverridesToChannels() {
+  try {
+    (typeof CHANNELS !== "undefined" && CHANNELS ? CHANNELS : []).forEach((ch) => {
+      const ov = _channelOverrides[ch.id];
+      ch._adminHidden = !!(ov && ov.hidden);
+      if (ov && ov.isNew) ch.isNew = true;
+    });
+  } catch {}
+}
+
+async function setChannelOverride(channelId, patch) {
+  const token = authToken();
+  const r = await fetch(AUTH_API + "?action=admin-set", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
+    body: JSON.stringify({ channelId, ...patch }),
+  });
+  const data = await r.json().catch(() => null);
+  if (!r.ok || !data || !data.ok) throw new Error((data && data.error) || ("Request failed (" + r.status + ")"));
+  if (data.overrides) {
+    _channelOverrides = data.overrides;
+    try { saveJSON(OVERRIDES_CACHE_KEY, _channelOverrides); } catch {}
+    applyOverridesToChannels();
+  }
+  return data;
+}
 
 function authToken() { try { return String(localStorage.getItem(AUTH_TOKEN_KEY) || ""); } catch { return ""; } }
 function setAuthToken(token) { try { if (token) localStorage.setItem(AUTH_TOKEN_KEY, String(token)); else localStorage.removeItem(AUTH_TOKEN_KEY); } catch {} }
-function clearAuthSession() { try { localStorage.removeItem(AUTH_SESSION_KEY); } catch {} setAuthToken(""); _userCacheReady = false; _cachedUser = null; }
+function clearAuthSession() { try { localStorage.removeItem(AUTH_SESSION_KEY); } catch {} setAuthToken(""); _userCacheReady = false; _cachedUser = null; _cachedIsAdmin = false; }
 
 async function authApi(action, payload, opts) {
   const options = opts || {};
@@ -532,6 +590,12 @@ function updateAccountButton() {
       : '<i class="fa-regular fa-user"></i>';
   }
   if (label) label.textContent = user || "Log in";
+  const admBtn = document.getElementById("adminModeBtn");
+  if (admBtn) {
+    admBtn.classList.toggle("hidden", !isAdminUser());
+    admBtn.classList.toggle("on", adminModeOn());
+    admBtn.setAttribute("aria-pressed", String(adminModeOn()));
+  }
 }
 
 function openAuthModal(mode) {
@@ -672,9 +736,10 @@ function authApplySession(data) {
   const user = data && data.user && data.user.username ? data.user : null;
   if (data && data.token) setAuthToken(data.token);
   if (user) {
-    saveJSON(AUTH_SESSION_KEY, { u: user.username, at: Date.now() });
+    saveJSON(AUTH_SESSION_KEY, { u: user.username, isAdmin: !!user.isAdmin, at: Date.now() });
     _userCacheReady = true;
     _cachedUser = user.username;
+    _cachedIsAdmin = !!user.isAdmin;
     // cache server data locally for fast UI
     if (Array.isArray(data.favorites)) saveJSON(favKey(), data.favorites);
     if (Array.isArray(data.history)) saveJSON(recentKey(), data.history);
@@ -979,6 +1044,19 @@ function setupAccount() {
       else openAuthModal("login");
     });
   }
+
+  const adminModeBtn = document.getElementById("adminModeBtn");
+  if (adminModeBtn) {
+    adminModeBtn.addEventListener("click", () => {
+      _adminMode = !_adminMode;
+      updateAccountButton();
+      toast(_adminMode ? "Admin mode ON" : "Admin mode OFF");
+      try { applyFilters(); } catch {}
+    });
+  }
+
+  // Admin overrides (hidden channels / NEW tags) load for everyone.
+  loadOverrides();
 
   document.getElementById("authTabLogin")?.addEventListener("click", () => setAuthTab("login"));
   document.getElementById("authTabRegister")?.addEventListener("click", () => setAuthTab("register"));
@@ -2447,8 +2525,12 @@ const LS_SHOW_OFF = "obiram_show_off_channels";
 let SHOW_OFF_CHANNELS = loadJSON(LS_SHOW_OFF, false) === true;
 
 function isChannelVisible(chan) {
-  // The user wants every channel kept in the list. OFF channels stay visible
-  // with their OFF badge instead of being hidden automatically.
+  // Admin-hidden channels are hidden for everyone, except the admin while
+  // admin mode is on (so they can unhide them). Everything else stays visible,
+  // including OFF channels (with their badge), per the preference above.
+  try {
+    if (chan && chan._adminHidden && !adminModeOn()) return false;
+  } catch {}
   return true;
 }
 function visibleChannels() {
@@ -2591,8 +2673,17 @@ function channelCard(chan) {
     ? `<span class="chan-badge chan-badge-new">NEW</span>`
     : "";
 
+  const adminBar = adminModeOn()
+    ? `<span class="chan-admin-bar">
+         <button class="chan-admin-btn" data-admin-act="check" data-id="${chan.id}" title="Check channel now"><i class="fa-solid fa-rotate"></i></button>
+         <button class="chan-admin-btn ${chan._adminHidden ? "on-hide" : ""}" data-admin-act="hide" data-id="${chan.id}" title="Hide for everyone"><i class="fa-solid fa-eye-slash"></i></button>
+         <button class="chan-admin-btn ${chan.isNew ? "on-new" : ""}" data-admin-act="new" data-id="${chan.id}" title="Toggle NEW tag"><i class="fa-solid fa-tag"></i></button>
+       </span>`
+    : "";
+
   card.innerHTML = `
     ${chan.isPinned ? `<span class="chan-pin-mark" title="Admin Pinned">📌</span>` : ""}
+    ${adminBar}
     <button class="chan-fav ${isFav ? "on" : ""}" aria-label="Favorite" data-id="${chan.id}">
       <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.5-4.6-10.2-9.2C.3 8.7 1.8 5 5.4 4.3c2-.4 3.9.5 5 2.2l1.6 2.4 1.6-2.4c1.1-1.7 3-2.6 5-2.2 3.6.7 5.1 4.4 3.6 7.5C19.5 16.4 12 21 12 21z"/></svg>
     </button>
@@ -2612,8 +2703,32 @@ function channelCard(chan) {
   `;
 
   card.addEventListener("click", (e) => {
-    if (e.target.closest(".chan-fav") || e.target.closest(".chan-split-add")) return;
+    if (e.target.closest(".chan-fav") || e.target.closest(".chan-split-add") || e.target.closest(".chan-admin-btn")) return;
     openPlayer(chan);
+  });
+
+  card.querySelectorAll(".chan-admin-btn").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const act = btn.dataset.adminAct;
+      if (act === "check") {
+        btn.classList.add("spinning");
+        try { await recheckChannelStatus(chan); } catch {}
+        btn.classList.remove("spinning");
+      } else if (act === "hide") {
+        try {
+          await setChannelOverride(chan.id, { hidden: !chan._adminHidden, isNew: !!chan.isNew });
+          toast(chan._adminHidden ? "Channel hidden for everyone" : "Channel visible again");
+          applyFilters();
+        } catch (err) { toast(err.message || "Could not update channel"); }
+      } else if (act === "new") {
+        try {
+          await setChannelOverride(chan.id, { hidden: !!chan._adminHidden, isNew: !chan.isNew });
+          toast(chan.isNew ? "NEW tag added" : "NEW tag removed");
+          applyFilters();
+        } catch (err) { toast(err.message || "Could not update channel"); }
+      }
+    });
   });
 
   card.querySelector(".chan-fav").addEventListener("click", (e) => {
