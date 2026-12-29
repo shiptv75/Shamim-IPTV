@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
 
-<link rel="stylesheet" href="/css/style.css?v=20261216v">
+<link rel="stylesheet" href="/css/style.css?v=20261216w">
 </head>
 <body>
 
@@ -747,6 +747,7 @@
 
           <!-- bottom control bar -->
           <div class="mv-player-bottombar">
+            <div id="mvQualityMenu" class="mv-quality-menu hidden" role="menu" aria-label="Quality"></div>
             <div class="mv-time-wrap">
               <span class="mv-time" id="mvTimeCurrent">00:00</span>
               <input type="range" min="0" max="100" value="0" class="mv-progress" id="mvProgress">
@@ -767,8 +768,9 @@
                 <button class="mv-pctrl mv-pctrl-dropdown" type="button" id="mvBtnSound" title="Sound mode">Deep Bass</button>
               </div>
               <div class="mv-right-wrap">
-                <button class="mv-pctrl mv-pctrl-dropdown mv-pctrl-small" type="button" id="mvBtnDirect" title="Direct link">P4 Direct</button>
+                <button class="mv-pctrl mv-pctrl-dropdown mv-pctrl-small hidden" type="button" id="mvBtnDirect" title="Direct link">P4 Direct</button>
                 <button class="mv-pctrl mv-pctrl-dropdown mv-pctrl-small" type="button" id="mvBtnCC" title="Closed captions">CC Off</button>
+                <button class="mv-pctrl mv-pctrl-dropdown mv-pctrl-small hidden" type="button" id="mvBtnQuality" title="Quality">Quality</button>
                 <button class="mv-pctrl mv-pctrl-full" type="button" id="mvBtnFullscreen" title="Fullscreen"><i class="fa-solid fa-expand"></i></button>
                 <button class="mv-pctrl mv-pctrl-close" type="button" id="mvPlayerClose" title="Close player"><i class="fa-solid fa-xmark"></i></button>
               </div>
@@ -980,9 +982,9 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mpegts.js/1.7.3/mpegts.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dashjs/5.3.0/legacy/umd/dash.all.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/shaka-player@4.16.59/dist/shaka-player.compiled.js"></script>
-<script src="/js/app.js?v=20261216v"></script>
-<script src="/app-live-events.js?v=20261216v"></script>
-<script src="/js/sportz.js?v=20261216v"></script>
-<script src="/js/movies.js?v=20261216v"></script>
+<script src="/js/app.js?v=20261216w"></script>
+<script src="/app-live-events.js?v=20261216w"></script>
+<script src="/js/sportz.js?v=20261216w"></script>
+<script src="/js/movies.js?v=20261216w"></script>
 </body>
 </html>
