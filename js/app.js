@@ -384,6 +384,9 @@ async function loadOverrides() {
       _channelOverrides = data.overrides;
       try { saveJSON(OVERRIDES_CACHE_KEY, _channelOverrides); } catch {}
       applyOverridesToChannels();
+      // The grid may already have rendered before overrides arrived; refresh it
+      // so admin-hidden channels disappear (and NEW tags appear) right away.
+      try { if (typeof applyFilters === "function") applyFilters(); } catch {}
     }
   } catch {}
 }
