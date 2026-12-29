@@ -5791,6 +5791,7 @@ async function init() {
       if (cachedAdminConfig) applyAdminConfigData(cachedAdminConfig);
 
       CHANNELS = mergeAllChannels(withCustomSource(cachedPlaylists)).filter((c) => !ADMIN_HIDDEN_SLUGS.includes(slugify(c.name)));
+      applyOverridesToChannels();
       if (CHANNELS.length) {
         buildGroups();
         renderServerFilterMenu();
@@ -5818,6 +5819,7 @@ async function init() {
     ]);
     setSplashProgress(65, "Organizing channels…");
     CHANNELS = mergeAllChannels(withCustomSource(results)).filter((c) => !ADMIN_HIDDEN_SLUGS.includes(slugify(c.name)));
+    applyOverridesToChannels();
     if (!CHANNELS.length) throw new Error("empty");
 
     buildGroups();
