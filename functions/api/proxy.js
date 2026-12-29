@@ -232,6 +232,15 @@ export async function onRequest(context) {
       if (response.ok || response.status !== 403) break;
     }
 
+    if (!response.ok && response.status === 416 && !isPlaylistUrl) {
+      // Some media CDNs require a Range header even for full-segment fetches
+      // (MovieLinkBD HLS segments return 416 without one). Retry once with it.
+      try {
+        const retryHeaders = { ...(headerSets[0] || {}), Range: rangeHeader || 'bytes=0-' };
+        response = await fetchWithTimeout(targetUrl, { headers: retryHeaders });
+      } catch (e) {}
+    }
+
     if (!response.ok) {
       return jsonResponse({ error: `Stream failed (${response.status})` }, response.status);
     }
