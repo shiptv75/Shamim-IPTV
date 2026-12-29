@@ -469,7 +469,8 @@ async function mlbdStream(token) {
     label: String(e.label || ('Episode ' + (i + 1))),
     number: e.number != null ? e.number : i,
     master: String(e.master || ''),
-    mp4: String(e.mp4 || '')
+    mp4: String(e.mp4 || ''),
+    subs: Array.isArray(e.subs) ? e.subs.map((s) => ({ label: String(s.label || ''), lang: String(s.lang || ''), url: String(s.url || '') })).filter((s) => s.url) : []
   })) : [];
   return {
     ok: true,
