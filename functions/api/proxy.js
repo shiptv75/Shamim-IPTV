@@ -227,7 +227,12 @@ export async function onRequest(context) {
     let response = null;
     for (const headers of headerSets) {
       const attemptHeaders = { ...headers };
-      if (rangeHeader && !isPlaylistUrl) attemptHeaders['Range'] = rangeHeader;
+      if (!isPlaylistUrl) {
+        // MovieLinkBD HLS segments require a Range header (416 without one).
+        // Send bytes=0- upfront when the client did not ask for a range;
+        // the upstream still streams the full body (206 with Content-Range).
+        attemptHeaders['Range'] = rangeHeader || 'bytes=0-';
+      }
       response = await fetchWithTimeout(targetUrl, { headers: attemptHeaders });
       if (response.ok || response.status !== 403) break;
     }
