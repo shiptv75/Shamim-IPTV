@@ -807,6 +807,7 @@
     var ov = $('mvPlayer');
     if (!ov) return;
     destroyHls();
+    closeQualityMenu();
     var v = $('mvVideo');
     if (v) { try { v.pause(); } catch (e) {} v.removeAttribute('src'); try { v.load(); } catch (e) {} }
     ov.classList.add('hidden');
@@ -819,6 +820,7 @@
     var cur = $('mvTimeCurrent');
     var dur = $('mvTimeDuration');
     if (!v) return;
+    rememberFurthest();
     if (cur) cur.textContent = fmtTime(v.currentTime);
     if (dur) dur.textContent = fmtTime(v.duration);
     if (p && v.duration) {
@@ -875,6 +877,83 @@
     if (show) btn.textContent = 'Skip Intro +' + Math.ceil(INTRO_END - v.currentTime) + 's';
   }
 
+  // ---------- Quality + subtitles ----------
+  function currentLevels() {
+    try {
+      if (state.hls && state.hls.levels && state.hls.levels.length) return state.hls.levels;
+    } catch (e) {}
+    return [];
+  }
+
+  function buildQualityMenu() {
+    var menu = $('mvQualityMenu');
+    var btn = $('mvBtnQuality');
+    if (!menu || !btn) return;
+    var levels = currentLevels();
+    var hasSource = !!(state.hls && ((state.episodes || [])[state.episodeIndex] || {}).master) || levels.length > 1;
+    btn.classList.toggle('hidden', !(levels.length >= 1 || hasSource));
+    if (!levels.length) {
+      var note = hasSource
+        ? 'This stream has a single quality level (no alternatives to switch to).'
+        : 'Quality switching is only available for HLS streams.';
+      menu.innerHTML = '<div class="mv-q-note">' + esc(note) + '</div>';
+      btn.textContent = 'Quality';
+      return;
+    }
+    var cur = -1;
+    try { cur = state.hls.currentLevel; } catch (e) {}
+    var html = '<button type="button" class="mv-q-item' + (cur === -1 ? ' active' : '') + '" data-level="-1"><span>Auto</span><span>' + (levels[cur] ? esc(levels[cur].height + 'p') : '') + '</span></button>';
+    levels.forEach(function (lv, i) {
+      var label = (lv.height ? lv.height + 'p' : 'Level ' + (i + 1)) + (lv.bitrate ? ' · ' + Math.round(lv.bitrate / 1000) + ' kbps' : '');
+      html += '<button type="button" class="mv-q-item' + (i === cur ? ' active' : '') + '" data-level="' + i + '"><span>' + esc(label) + '</span>' + (i === cur ? '<i class="fa-solid fa-check"></i>' : '') + '</button>';
+    });
+    menu.innerHTML = html;
+    btn.textContent = 'Quality' + (cur >= 0 && levels[cur] && levels[cur].height ? ' ' + levels[cur].height + 'p' : '');
+    Array.prototype.forEach.call(menu.querySelectorAll('.mv-q-item'), function (it) {
+      it.addEventListener('click', function () {
+        var lvl = parseInt(it.dataset.level, 10);
+        try { state.hls.currentLevel = lvl; } catch (e) {}
+        menu.classList.add('hidden');
+        buildQualityMenu();
+      });
+    });
+  }
+
+  function refreshHlsUi() {
+    buildQualityMenu();
+    updateCcButton();
+  }
+
+  function closeQualityMenu() {
+    var menu = $('mvQualityMenu');
+    if (menu) menu.classList.add('hidden');
+  }
+
+  function updateCcButton() {
+    var btn = $('mvBtnCC');
+    if (!btn) return;
+    var v = videoEl();
+    var hasSubs = true;
+    try {
+      var ep0 = ((state.episodes || [])[state.episodeIndex]) || {};
+      if (state.hls && state.hls.subtitleTracks && state.hls.subtitleTracks.length) hasSubs = true;
+      else if (v && v.textTracks && v.textTracks.length) hasSubs = true;
+      else if (ep0.subs && ep0.subs.length) hasSubs = true;
+      else if (state.currentCard) hasSubs = false;
+    } catch (e) {}
+    btn.classList.toggle('hidden', !hasSubs);
+    var showing = false;
+    try {
+      if (v && v.textTracks) {
+        for (var i = 0; i < v.textTracks.length; i++) {
+          if (v.textTracks[i].mode === 'showing') { showing = true; break; }
+        }
+      }
+    } catch (e) {}
+    btn.textContent = showing ? 'CC On' : 'CC Off';
+    btn.classList.toggle('active', showing);
+  }
+
   function skipIntro() {
     var v = videoEl();
     if (!v) return;
@@ -884,8 +963,32 @@
     if (btn) btn.classList.add('hidden');
   }
 
+  // Remember the furthest played position; after any error-recovery seek the
+  // player to this point so buffering/media errors never rewind playback.
+  function rememberFurthest() {
+    var v = videoEl();
+    if (!v) return;
+    if (!state._furthest || v.currentTime > state._furthest) state._furthest = v.currentTime;
+  }
+
+  function restoreFurthest(v) {
+    var pos = state._furthest || 0;
+    if (!(pos > 5) || !v.duration) return;
+    try {
+      if (v.currentTime < pos - 1) v.currentTime = pos;
+    } catch (e) {}
+  }
+
+  function showStreamError() {
+    var load = $('mvPlayerLoading');
+    if (load) load.classList.add('hidden');
+    var foot = $('mvPlayerFoot');
+    if (foot) foot.innerHTML = '<span class="mv-player-error">Stream could not be loaded. Try another title or check back later.</span>';
+  }
+
   async function playEpisode(index) {
     saveProgress();
+    state._furthest = 0;
     state._resumeDone = '';
     state._introDone = false;
     var eps = state.episodes || [];
@@ -922,16 +1025,30 @@
       v.muted = state.muted;
       v.volume = state.volume;
       var mp4FellBack = false;
-      function mp4Ready() { applyResumeSeek(v, ep); if (load) load.classList.add('hidden'); }
+      function mp4Ready() { applyResumeSeek(v, ep); restoreFurthest(v); if (load) load.classList.add('hidden'); }
       v.onloadeddata = mp4Ready;
       v.onplaying = mp4Ready;
       v.onerror = function () {
-        if (!mp4FellBack) { mp4FellBack = true; playEpisodeHls(index); }
+        restoreFurthest(v);
+        if (!mp4FellBack) {
+          mp4FellBack = true;
+          rememberFurthest();
+          playEpisodeHls(index, true);
+        } else {
+          showStreamError();
+        }
       };
       v.src = mp4Url;
       v.load();
       v.play().catch(function (e) {
-        if (!mp4FellBack) { mp4FellBack = true; playEpisodeHls(index); }
+        restoreFurthest(v);
+        if (!mp4FellBack) {
+          mp4FellBack = true;
+          rememberFurthest();
+          playEpisodeHls(index, true);
+        } else {
+          showStreamError();
+        }
       });
       return;
     }
@@ -939,7 +1056,8 @@
     playEpisodeHls(index);
   }
 
-  function playEpisodeHls(index) {
+  function playEpisodeHls(index, keepPos) {
+    if (!keepPos) state._furthest = 0;
     state._resumeDone = '';
     var eps = state.episodes || [];
     if (!eps.length) return;
@@ -980,34 +1098,45 @@
       retryCount++;
       if (isM3u8 && window.Hls && window.Hls.isSupported()) {
         try { if (state.hls) { state.hls.destroy(); state.hls = null; } } catch (e) {}
-        state.hls = new window.Hls({ enableWorker: true, lowLatencyMode: false });
+        state.hls = new window.Hls({
+          enableWorker: true,
+          lowLatencyMode: false,
+          // Bigger buffers = less rebuffering on long VOD streams through the proxy.
+          maxBufferLength: 60,
+          maxMaxBufferLength: 180,
+          backBufferLength: 30,
+          fragLoadingMaxRetry: 6,
+          levelLoadingMaxRetry: 6,
+          manifestLoadingMaxRetry: 4,
+          startLevel: -1
+        });
         // MovieLinkBD's HLS worker returns "forbidden" to browser-origin
         // requests, so fetch the playlist through our same-origin proxy.
         state.hls.loadSource('/api/proxy?url=' + encodeURIComponent(url));
         state.hls.attachMedia(v);
-        state.hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
+        state.hls.on(window.Hls.Events.MANIFEST_PARSED, function (evt, data) {
           retryCount = 0;
           if (load) load.classList.add('hidden');
           applyResumeSeek(v, ep);
+          refreshHlsUi();
           v.play().catch(function (e) { if (retryCount < maxRetries) setTimeout(tryPlay, 2000); });
         });
+        state.hls.on(window.Hls.Events.LEVEL_SWITCHED, function () { buildQualityMenu(); });
+        state.hls.on(window.Hls.Events.SUBTITLE_TRACKS_UPDATED, function () { updateCcButton(); });
         state.hls.on(window.Hls.Events.ERROR, function (_, data) {
-          if (data && data.fatal) {
-            if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
-              state.hls.startLoad();
-              setTimeout(tryPlay, 1000);
-            } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
-              state.hls.recoverMediaError();
-              setTimeout(tryPlay, 2000);
-            } else {
-              destroyHls();
-              if (retryCount < maxRetries) setTimeout(tryPlay, 2000);
-              else {
-                if (load) load.classList.add('hidden');
-                var foot = $('mvPlayerFoot');
-                if (foot) foot.innerHTML = '<span class="mv-player-error">Stream could not be loaded. Try another title or check back later.</span>';
-              }
-            }
+          // Non-fatal segment stalls just wait for more data; never rewind.
+          if (!data || !data.fatal) return;
+          rememberFurthest();
+          if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
+            state.hls.startLoad();
+          } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+            // Recover in place and restore position instead of re-seeking back.
+            try { state.hls.recoverMediaError(); } catch (e) {}
+            restoreFurthest(v);
+            v.play().catch(function () {});
+          } else {
+            destroyHls();
+            showStreamError();
           }
         });
       } else {
@@ -1140,6 +1269,33 @@
     // skip intro
     var si = $('mvSkipIntro');
     if (si) si.addEventListener('click', skipIntro);
+
+    // quality menu
+    var qb = $('mvBtnQuality');
+    if (qb) qb.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var menu = $('mvQualityMenu');
+      if (!menu) return;
+      buildQualityMenu();
+      menu.classList.toggle('hidden');
+    });
+    var qm = $('mvQualityMenu');
+    if (qm) qm.addEventListener('click', function (e) { e.stopPropagation(); });
+
+    // closed captions toggle
+    var ccb = $('mvBtnCC');
+    if (ccb) ccb.addEventListener('click', function () {
+      var v = videoEl();
+      if (!v || !v.textTracks || !v.textTracks.length) return;
+      var anyShowing = false;
+      for (var i = 0; i < v.textTracks.length; i++) {
+        if (v.textTracks[i].mode === 'showing') { anyShowing = true; break; }
+      }
+      for (var j = 0; j < v.textTracks.length; j++) {
+        try { v.textTracks[j].mode = anyShowing ? 'hidden' : 'showing'; } catch (e2) {}
+      }
+      updateCcButton();
+    });
 
     // fullscreen
     var fs = $('mvBtnFullscreen');
