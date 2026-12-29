@@ -1006,9 +1006,13 @@
       if (first.type === 'hls') ep.master = first.url; else ep.mp4 = first.url;
       setStatus('');
     }
-    // Try direct MP4 fallback first (many MovieLinkBD episodes have mp4 URLs)
-    var mp4Url = ep.mp4;
+    // Prefer HLS when available (enables Quality/CC); fall back to direct MP4.
     var hlsUrl = ep.master;
+    var mp4Url = ep.mp4;
+    if (hlsUrl) {
+      playEpisodeHls(index);
+      return;
+    }
     if (mp4Url) {
       openPlayer();
       var v = videoEl();
@@ -1029,27 +1033,28 @@
       v.onloadeddata = mp4Ready;
       v.onplaying = mp4Ready;
       v.onerror = function () {
-        restoreFurthest(v);
-        if (!mp4FellBack) {
+        // MP4 failed: try the HLS master once if this episode has one.
+        if (!mp4FellBack && ep.master) {
           mp4FellBack = true;
           rememberFurthest();
           playEpisodeHls(index, true);
         } else {
+          restoreFurthest(v);
           showStreamError();
         }
       };
       v.src = mp4Url;
       v.load();
       v.play().catch(function (e) {
-        restoreFurthest(v);
-        if (!mp4FellBack) {
+        if (!mp4FellBack && ep.master) {
           mp4FellBack = true;
           rememberFurthest();
           playEpisodeHls(index, true);
         } else {
+          restoreFurthest(v);
           showStreamError();
         }
-      });
+      }).then(function () { restoreFurthest(v); });
       return;
     }
     // No MP4 URL, play via HLS
