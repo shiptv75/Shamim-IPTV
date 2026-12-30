@@ -890,10 +890,13 @@
     var btn = $('mvBtnQuality');
     if (!menu || !btn) return;
     var levels = currentLevels();
-    var hasSource = !!(state.hls && ((state.episodes || [])[state.episodeIndex] || {}).master) || levels.length > 1;
-    btn.classList.toggle('hidden', !(levels.length >= 1 || hasSource));
+    var hasMaster = !!((state.episodes || [])[state.episodeIndex] || {}).master;
+    var isHls = !!state.hls;
+    // Always show the button while playing: the menu explains single-level
+    // streams instead of hiding the control entirely.
+    btn.classList.toggle('hidden', !(isHls || hasMaster));
     if (!levels.length) {
-      var note = hasSource
+      var note = hasMaster
         ? 'This stream has a single quality level (no alternatives to switch to).'
         : 'Quality switching is only available for HLS streams.';
       menu.innerHTML = '<div class="mv-q-note">' + esc(note) + '</div>';
@@ -939,6 +942,7 @@
       if (state.hls && state.hls.subtitleTracks && state.hls.subtitleTracks.length) hasSubs = true;
       else if (v && v.textTracks && v.textTracks.length) hasSubs = true;
       else if (ep0.subs && ep0.subs.length) hasSubs = true;
+      else if (state.hls) hasSubs = false;
       else if (state.currentCard) hasSubs = false;
     } catch (e) {}
     btn.classList.toggle('hidden', !hasSubs);
@@ -1286,6 +1290,16 @@
     });
     var qm = $('mvQualityMenu');
     if (qm) qm.addEventListener('click', function (e) { e.stopPropagation(); });
+
+    // click outside closes quality menu
+    document.addEventListener('click', function (e) {
+      var menu = $('mvQualityMenu');
+      if (!menu || menu.classList.contains('hidden')) return;
+      if (menu.contains(e.target)) return;
+      var qb2 = $('mvBtnQuality');
+      if (qb2 && qb2.contains(e.target)) return;
+      menu.classList.add('hidden');
+    });
 
     // closed captions toggle
     var ccb = $('mvBtnCC');
