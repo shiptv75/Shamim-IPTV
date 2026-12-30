@@ -804,6 +804,9 @@
 
   function closePlayer() {
     saveProgress();
+    if (state._uiTimer) { clearTimeout(state._uiTimer); state._uiTimer = null; }
+    var box0 = playerBox();
+    if (box0) box0.classList.remove('ui-hidden');
     var ov = $('mvPlayer');
     if (!ov) return;
     destroyHls();
@@ -828,6 +831,37 @@
       p.value = isNaN(pct) ? 0 : pct;
     }
     updateSkipButton();
+  }
+
+  // ---------- Auto-hide player UI ----------
+  var UI_HIDE_DELAY = 2500;
+
+  function playerBox() {
+    var ov = $('mvPlayer');
+    return ov ? ov.querySelector('.mv-player-box') : null;
+  }
+
+  function showPlayerUi() {
+    var box = playerBox();
+    if (box) box.classList.remove('ui-hidden');
+    scheduleUiHide();
+  }
+
+  function scheduleUiHide() {
+    if (state._uiTimer) { clearTimeout(state._uiTimer); state._uiTimer = null; }
+    var v = videoEl();
+    // While paused (or quality menu open) keep controls visible.
+    if (!v || v.paused) return;
+    var qm = $('mvQualityMenu');
+    if (qm && !qm.classList.contains('hidden')) return;
+    state._uiTimer = setTimeout(function () {
+      var box = playerBox();
+      var vv = videoEl();
+      var menu = $('mvQualityMenu');
+      if (box && vv && !vv.paused && !(menu && !menu.classList.contains('hidden'))) {
+        box.classList.add('ui-hidden');
+      }
+    }, UI_HIDE_DELAY);
   }
 
   function seekTo(pct) {
@@ -1385,7 +1419,7 @@
       }
     });
 
-    // video events: progress + play/pause icon + history saving
+    // video events: progress + play/pause icon + history saving + auto-hide UI
     var v = videoEl();
     if (v) {
       v.addEventListener('timeupdate', function () {
@@ -1393,14 +1427,28 @@
         if (Math.abs(v.currentTime - state._lastHistPos) >= 5) saveProgress();
       });
       v.addEventListener('loadedmetadata', updateProgress);
-      v.addEventListener('play', updatePlayPauseIcon);
-      v.addEventListener('pause', function () { updatePlayPauseIcon(); saveProgress(); });
+      v.addEventListener('play', function () { updatePlayPauseIcon(); showPlayerUi(); });
+      v.addEventListener('pause', function () {
+        updatePlayPauseIcon();
+        saveProgress();
+        // Paused: keep controls visible.
+        if (state._uiTimer) { clearTimeout(state._uiTimer); state._uiTimer = null; }
+        var box = playerBox();
+        if (box) box.classList.remove('ui-hidden');
+      });
       v.addEventListener('ended', function () {
         var eps = state.episodes || [];
         if (state.episodeIndex < eps.length - 1) {
           playEpisode(state.episodeIndex + 1);
         }
       });
+    }
+
+    // Auto-hide: any movement/touch inside the player brings UI back.
+    var ovAuto = $('mvPlayer');
+    if (ovAuto) {
+      ovAuto.addEventListener('mousemove', function () { showPlayerUi(); });
+      ovAuto.addEventListener('touchstart', function () { showPlayerUi(); }, { passive: true });
     }
   }
 
