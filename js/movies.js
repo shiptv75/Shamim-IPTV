@@ -892,8 +892,8 @@
     var levels = currentLevels();
     var ep = ((state.episodes || [])[state.episodeIndex]) || {};
     var hasMaster = !!ep.master;
-    // Always visible during playback; the menu explains single-level streams.
-    btn.classList.toggle('hidden', !(state.hls || hasMaster || levels.length));
+    // Always visible during playback (menu explains single-level streams).
+    btn.classList.remove('hidden');
     if (!levels.length) {
       var note = (state.hls || hasMaster)
         ? 'This stream has a single quality level (no alternatives to switch to).'
@@ -1340,11 +1340,30 @@
       updateCcButton();
     });
 
-    // fullscreen
+    // fullscreen — request on the whole player box so the custom control
+    // bar (play/pause, skip, volume, quality, CC, close) stays visible.
     var fs = $('mvBtnFullscreen');
     if (fs) fs.addEventListener('click', function () {
-      var v = videoEl();
-      try { if (v.requestFullscreen) v.requestFullscreen(); else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen(); } catch (e) {}
+      var box = $('mvPlayer') && $('mvPlayer').querySelector('.mv-player-box');
+      var target = box || $('mvPlayer') || videoEl();
+      if (!target) return;
+      try {
+        if (document.fullscreenElement) {
+          document.exitFullscreen();
+        } else if (target.requestFullscreen) {
+          target.requestFullscreen();
+        } else if (target.webkitRequestFullscreen) {
+          target.webkitRequestFullscreen();
+        } else if (videoEl() && videoEl().webkitEnterFullscreen) {
+          videoEl().webkitEnterFullscreen();
+        }
+      } catch (e) {}
+    });
+    document.addEventListener('fullscreenchange', function () {
+      var fsBtn = $('mvBtnFullscreen');
+      if (!fsBtn) return;
+      var icon = fsBtn.querySelector('i');
+      if (icon) icon.className = document.fullscreenElement ? 'fa-solid fa-compress' : 'fa-solid fa-expand';
     });
 
     // keyboard
