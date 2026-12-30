@@ -227,10 +227,13 @@ export async function onRequest(context) {
     let response = null;
     for (const headers of headerSets) {
       const attemptHeaders = { ...headers };
-      if (!isPlaylistUrl) {
-        // MovieLinkBD HLS segments require a Range header (416 without one).
-        // Send bytes=0- upfront when the client did not ask for a range;
-        // the upstream still streams the full body (206 with Content-Range).
+      // Media segments only: Range is required by some CDNs (416 without),
+      // but playlists must NOT get a Range (206 would skip URL rewriting).
+      // Playlists are detected by URL suffix OR by the client requesting
+      // the master URL — variant playlists have no .m3u8 suffix here, so
+      // also skip Range when the target looks like an HLS playlist path.
+      const looksLikePlaylist = isPlaylistUrl || /\/(m|hly|vsub|vseg)\//i.test(targetUrl);
+      if (!looksLikePlaylist) {
         attemptHeaders['Range'] = rangeHeader || 'bytes=0-';
       }
       response = await fetchWithTimeout(targetUrl, { headers: attemptHeaders });
@@ -266,7 +269,10 @@ export async function onRequest(context) {
 
     const isPlaylist = isPlaylistUrl ||
                        contentType.includes('mpegurl') ||
-                       contentType.includes('application/vnd.apple');
+                       contentType.includes('application/vnd.apple') ||
+                       // Extensionless MovieLinkBD HLS paths: /m/ master, /hly/ variant,
+                       // /vsub/ subtitle playlists are rewritten; /s/ segments are not.
+                       /\/(m|hly|vsub|vseg)\//i.test(targetUrl);
 
     if (isPlaylist) {
       // 206 (partial) হলে টেক্সট রিরাইট করা নিরাপদ নয় — যেমন আছে পাঠিয়ে দিই।
