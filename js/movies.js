@@ -890,13 +890,12 @@
     var btn = $('mvBtnQuality');
     if (!menu || !btn) return;
     var levels = currentLevels();
-    var hasMaster = !!((state.episodes || [])[state.episodeIndex] || {}).master;
-    var isHls = !!state.hls;
-    // Always show the button while playing: the menu explains single-level
-    // streams instead of hiding the control entirely.
-    btn.classList.toggle('hidden', !(isHls || hasMaster));
+    var ep = ((state.episodes || [])[state.episodeIndex]) || {};
+    var hasMaster = !!ep.master;
+    // Always visible during playback; the menu explains single-level streams.
+    btn.classList.toggle('hidden', !(state.hls || hasMaster || levels.length));
     if (!levels.length) {
-      var note = hasMaster
+      var note = (state.hls || hasMaster)
         ? 'This stream has a single quality level (no alternatives to switch to).'
         : 'Quality switching is only available for HLS streams.';
       menu.innerHTML = '<div class="mv-q-note">' + esc(note) + '</div>';
@@ -925,6 +924,25 @@
   function refreshHlsUi() {
     buildQualityMenu();
     updateCcButton();
+  }
+
+  // Loading overlay: show briefly, but never stay stuck on screen.
+  // Manifest/playing events usually hide it; this timer is the safety net
+  // (and also hides it once playback is clearly underway).
+  function showLoading(ms) {
+    var load = $('mvPlayerLoading');
+    if (!load) return;
+    load.classList.remove('hidden');
+    if (state._loadTimer) clearTimeout(state._loadTimer);
+    state._loadTimer = setTimeout(function () {
+      load.classList.add('hidden');
+    }, ms || 5000);
+  }
+
+  function hideLoading() {
+    var load = $('mvPlayerLoading');
+    if (load) load.classList.add('hidden');
+    if (state._loadTimer) { clearTimeout(state._loadTimer); state._loadTimer = null; }
   }
 
   function closeQualityMenu() {
@@ -984,8 +1002,7 @@
   }
 
   function showStreamError() {
-    var load = $('mvPlayerLoading');
-    if (load) load.classList.add('hidden');
+    hideLoading();
     var foot = $('mvPlayerFoot');
     if (foot) foot.innerHTML = '<span class="mv-player-error">Stream could not be loaded. Try another title or check back later.</span>';
   }
@@ -1029,11 +1046,12 @@
       if (sub) sub.textContent = (eps.length > 1 ? (index + 1) + ' / ' + eps.length + ' — ' : '') + (ep.label || 'Episode');
       if (skipBtn) skipBtn.classList.add('hidden');
       if (load) load.classList.remove('hidden');
+      showLoading(5000);
       destroyHls();
       v.muted = state.muted;
       v.volume = state.volume;
       var mp4FellBack = false;
-      function mp4Ready() { applyResumeSeek(v, ep); restoreFurthest(v); if (load) load.classList.add('hidden'); }
+      function mp4Ready() { applyResumeSeek(v, ep); restoreFurthest(v); hideLoading(); }
       v.onloadeddata = mp4Ready;
       v.onplaying = mp4Ready;
       v.onerror = function () {
@@ -1086,20 +1104,26 @@
     if (title) title.textContent = (state.detail && state.detail.title ? state.detail.title + ' — ' : '') + (ep.label || ('Episode ' + (index + 1)));
     if (sub) sub.textContent = (eps.length > 1 ? (index + 1) + ' / ' + eps.length + ' — ' : '') + (ep.label || 'Episode');
     if (skipBtn) skipBtn.classList.add('hidden');
-    if (load) load.classList.remove('hidden');
+    showLoading(5000);
     destroyHls();
     v.muted = state.muted;
     v.volume = state.volume;
     v.onerror = null;
     v.onloadeddata = null;
     v.onplaying = null;
+    // Safety net: if manifest events never fire but frames are playing, hide.
+    var hlsWatchdog = setInterval(function () {
+      if (v.readyState >= 2 && v.currentTime > 0) hideLoading();
+      if (!state.hls) { clearInterval(hlsWatchdog); }
+    }, 1000);
+    setTimeout(function () { try { clearInterval(hlsWatchdog); } catch (e) {} }, 30000);
 
     var isM3u8 = /\.m3u8(?:[?#]|$)/i.test(url);
     var retryCount = 0;
     var maxRetries = 3;
     function tryPlay() {
       if (retryCount >= maxRetries) {
-        if (load) load.classList.add('hidden');
+        hideLoading();
         var foot = $('mvPlayerFoot');
         if (foot) foot.innerHTML = '<span class="mv-player-error">Stream could not be loaded. Try another title or check back later.</span>';
         return;
@@ -1125,7 +1149,7 @@
         state.hls.attachMedia(v);
         state.hls.on(window.Hls.Events.MANIFEST_PARSED, function (evt, data) {
           retryCount = 0;
-          if (load) load.classList.add('hidden');
+          hideLoading();
           applyResumeSeek(v, ep);
           refreshHlsUi();
           v.play().catch(function (e) { if (retryCount < maxRetries) setTimeout(tryPlay, 2000); });
@@ -1153,7 +1177,7 @@
         v.play().catch(function (e) {
           if (retryCount < maxRetries) { setTimeout(tryPlay, 2000); }
           else {
-            if (load) load.classList.add('hidden');
+            hideLoading();
             var foot = $('mvPlayerFoot');
             if (foot) foot.innerHTML = '<span class="mv-player-error">Stream could not be loaded. Try another title or check back later.</span>';
           }
