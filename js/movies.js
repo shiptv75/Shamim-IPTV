@@ -1143,10 +1143,7 @@
           manifestLoadingMaxRetry: 4,
           startLevel: -1
         });
-        // MovieLinkBD's HLS worker returns "forbidden" to browser-origin
-        // requests, so fetch the playlist through our same-origin proxy.
-        state.hls.loadSource('/api/proxy?url=' + encodeURIComponent(url));
-        state.hls.attachMedia(v);
+        // Register listeners BEFORE loadSource so MANIFEST_PARSED can't be missed.
         state.hls.on(window.Hls.Events.MANIFEST_PARSED, function (evt, data) {
           retryCount = 0;
           hideLoading();
@@ -1156,6 +1153,10 @@
         });
         state.hls.on(window.Hls.Events.LEVEL_SWITCHED, function () { buildQualityMenu(); });
         state.hls.on(window.Hls.Events.SUBTITLE_TRACKS_UPDATED, function () { updateCcButton(); });
+        // MovieLinkBD's HLS worker returns "forbidden" to browser-origin
+        // requests, so fetch the playlist through our same-origin proxy.
+        state.hls.attachMedia(v);
+        state.hls.loadSource('/api/proxy?url=' + encodeURIComponent(url));
         state.hls.on(window.Hls.Events.ERROR, function (_, data) {
           // Non-fatal segment stalls just wait for more data; never rewind.
           if (!data || !data.fatal) return;
