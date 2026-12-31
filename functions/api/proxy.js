@@ -74,7 +74,11 @@ const ALLOWED_HOST_SUFFIXES = [
 
   // MovieLinkBD HLS + MP4 CDN (workers.dev). Its HLS worker returns
   // "forbidden" to browser-origin requests, so Movies HLS/MP4 go via this proxy.
-  "workers.dev"
+  "workers.dev",
+
+  // KBTV (kb.m3u8) HLS CDN. Streams already send CORS *, allowed here in case
+  // a channel needs same-origin proxying.
+  "gpcdn.net"
 ];
 
 // আপস্ট্রিম খুব ধীর হলে রিকোয়েস্ট আটকে না থাকার জন্য
