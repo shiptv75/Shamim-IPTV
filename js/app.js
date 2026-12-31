@@ -1696,7 +1696,7 @@ function categorize(chan) {
   const override = ADMIN_CHANNEL_CATEGORY.get(slugify(chan.name));
   if (override && CATEGORY_DEFS.some((d) => d.key === override)) return override;
   for (const def of CATEGORY_DEFS) {
-    if (def.match && def.match.test(chan.group)) return def.key;
+    if (def.match && (def.match.test(chan.group) || def.match.test(chan.name))) return def.key;
   }
   return "other";
 }
