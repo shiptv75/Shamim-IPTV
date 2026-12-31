@@ -1370,7 +1370,7 @@ body.tools-mode #liveEventsSection{ display:none !important; }
 .pl-store-btn.del:hover{ background: rgba(239,68,68,.15); }
 
 /* checker inputs */
-.chk-grid{ display:grid; grid-template-columns: minmax(0,1.05fr) minmax(0,1fr); gap:22px; align-items:start; }
+.chk-grid{ display:grid; grid-template-columns: minmax(0,1fr); gap:22px; align-items:start; }
 .chk-col{ display:flex; flex-direction:column; gap:10px; min-width:0; }
 .chk-label{ font-family: var(--font-mono); font-size:10.5px; font-weight:700; letter-spacing:1px; text-transform:uppercase; color: var(--sig); }
 .chk-btn-row{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
@@ -1437,6 +1437,7 @@ body.tools-mode #liveEventsSection{ display:none !important; }
 .chk-tool-btn.save{ color: var(--sig); border-color: var(--sig); background: rgba(0,201,122,.10); }
 
 .chk-list{ max-height:62vh; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding-right:4px; }
+.chk-grid-single{ grid-template-columns: minmax(0,1fr) !important; }
 .chk-list[data-filter="working"] .chk-row:not([data-status="working"]),
 .chk-list[data-filter="blocked"] .chk-row:not([data-status="blocked"]),
 .chk-list[data-filter="dead"] .chk-row:not([data-status="dead"]){ display:none; }
