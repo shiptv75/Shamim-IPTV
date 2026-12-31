@@ -3,6 +3,7 @@
 // ============================================================
 
 const M3U_URL_SHIPTV = "https://raw.githubusercontent.com/shiptv75/SHIPTV/refs/heads/main/playlist.m3u";
+const M3U_URL_KBTV = "https://iptv-kbtvpro.vercel.app/Bangladesh/isp/best/kb.m3u8";
 
 // ---- Live Events playlists (rendered in their own auto-scrolling "Live Events" bar) ----
 const M3U_URL_TAPMAD = "https://gist.githubusercontent.com/albatr0ssss/3cff7a26be49b1d352c15f615067e7cd/raw/tapmad_bd.m3u";
@@ -12,6 +13,7 @@ const M3U_URL_SONYLIV = "https://raw.githubusercontent.com/srhady/sonyliv_X_prim
 
 const M3U_SOURCES = [
   { url: M3U_URL_SHIPTV, type: "m3u", source: "SHIPTV" },
+  { url: M3U_URL_KBTV, type: "m3u", source: "KBTV" },
   { url: M3U_URL_FANCODE, type: "m3u", source: "FanCode" },
   { url: M3U_URL_FANCODE_BD, type: "json", source: "FanCode_BD" },
   { url: M3U_URL_TAPMAD, type: "m3u", source: "TapMad" },
