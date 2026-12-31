@@ -1073,7 +1073,34 @@ function setupAccount() {
   }
 
   // Admin overrides (hidden channels / NEW tags) load for everyone.
-  loadOverrides();
+  loadOverrides().then(() => { try { renderAdminPanel(); } catch {} });
+
+  const admRefresh = document.getElementById("adminPanelRefresh");
+  if (admRefresh) admRefresh.addEventListener("click", async () => {
+    if (!isAdminUser()) { toast("Admin login required"); return; }
+    admRefresh.disabled = true;
+    try {
+      const token = authToken();
+      const r = await fetch(AUTH_API + "?action=overrides", { headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) } });
+      const data = await r.json().catch(() => null);
+      if (data && data.ok && data.overrides) {
+        _channelOverrides = data.overrides;
+        try { saveJSON(OVERRIDES_CACHE_KEY, _channelOverrides); } catch {}
+        applyOverridesToChannels();
+        try { applyFilters(); } catch {}
+      }
+      // Re-probe edited channels so ON/OFF is fresh.
+      const byId = {};
+      (typeof CHANNELS !== "undefined" && CHANNELS ? CHANNELS : []).forEach((c) => { byId[c.id] = c; });
+      for (const id of Object.keys(_channelOverrides || {})) {
+        const ch = byId[id];
+        if (ch) { try { await recheckChannelStatus(ch); } catch {} }
+      }
+      renderAdminPanel();
+      toast("Admin panel refreshed");
+    } catch (e) { toast("Refresh failed"); }
+    admRefresh.disabled = false;
+  });
 
   document.getElementById("authTabLogin")?.addEventListener("click", () => setAuthTab("login"));
   document.getElementById("authTabRegister")?.addEventListener("click", () => setAuthTab("register"));
@@ -1672,6 +1699,13 @@ function categorize(chan) {
     if (def.match && def.match.test(chan.group)) return def.key;
   }
   return "other";
+}
+
+function categoryLabel(chan) {
+  const key = (chan && chan.category) || "other";
+  const def = CATEGORY_DEFS.find((d) => d.key === key);
+  if (def) return def.label.replace(/^[^A-Za-z0-9]+/, "").trim() || def.label;
+  return chan && chan.group ? chan.group : "Other";
 }
 
 function buildGroups() {
@@ -2690,13 +2724,15 @@ function channelCard(chan) {
     ? `<span class="chan-badge chan-badge-new">NEW</span>`
     : "";
 
+  // One edit button per card; clicking opens a small menu with every action.
   const adminBar = adminModeOn()
-    ? `<span class="chan-admin-bar">
-         <button class="chan-admin-btn" data-admin-act="check" data-id="${chan.id}" title="Check channel now"><i class="fa-solid fa-rotate"></i></button>
-         <button class="chan-admin-btn ${chan._adminHidden ? "on-hide" : ""}" data-admin-act="hide" data-id="${chan.id}" title="Hide for everyone"><i class="fa-solid fa-eye-slash"></i></button>
-         <button class="chan-admin-btn ${chan.isNew ? "on-new" : ""}" data-admin-act="new" data-id="${chan.id}" title="Toggle NEW tag"><i class="fa-solid fa-tag"></i></button>
-         <button class="chan-admin-btn" data-admin-act="rename" data-id="${chan.id}" title="Rename channel (all users)"><i class="fa-solid fa-pen"></i></button>
-         <button class="chan-admin-btn" data-admin-act="category" data-id="${chan.id}" title="Change category (all users)"><i class="fa-solid fa-folder-open"></i></button>
+    ? `<button class="chan-admin-edit" data-admin-edit="${chan.id}" title="Edit channel (admin)"><i class="fa-solid fa-pen"></i></button>
+       <span class="chan-admin-menu hidden" data-admin-menu="${chan.id}">
+         <button class="chan-admin-item" data-admin-act="check" data-id="${chan.id}"><i class="fa-solid fa-rotate"></i> Check now</button>
+         <button class="chan-admin-item ${chan._adminHidden ? "on-hide" : ""}" data-admin-act="hide" data-id="${chan.id}"><i class="fa-solid fa-eye-slash"></i> ${chan._adminHidden ? "Unhide" : "Hide for everyone"}</button>
+         <button class="chan-admin-item ${chan.isNew ? "on-new" : ""}" data-admin-act="new" data-id="${chan.id}"><i class="fa-solid fa-tag"></i> ${chan.isNew ? "Remove NEW tag" : "Add NEW tag"}</button>
+         <button class="chan-admin-item" data-admin-act="rename" data-id="${chan.id}"><i class="fa-solid fa-pen"></i> Rename…</button>
+         <button class="chan-admin-item" data-admin-act="category" data-id="${chan.id}"><i class="fa-solid fa-folder-open"></i> Change category…</button>
        </span>`
     : "";
 
@@ -2722,13 +2758,27 @@ function channelCard(chan) {
   `;
 
   card.addEventListener("click", (e) => {
-    if (e.target.closest(".chan-fav") || e.target.closest(".chan-split-add") || e.target.closest(".chan-admin-btn")) return;
+    if (e.target.closest(".chan-fav") || e.target.closest(".chan-split-add") || e.target.closest(".chan-admin-edit") || e.target.closest(".chan-admin-menu")) return;
     openPlayer(chan);
   });
 
-  card.querySelectorAll(".chan-admin-btn").forEach((btn) => {
+  // Single edit button toggles the action menu (one at a time).
+  const editBtn = card.querySelector(".chan-admin-edit");
+  if (editBtn) {
+    editBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const menu = card.querySelector(".chan-admin-menu");
+      const wasOpen = menu && !menu.classList.contains("hidden");
+      document.querySelectorAll(".chan-admin-menu").forEach((m) => m.classList.add("hidden"));
+      if (menu && !wasOpen) menu.classList.remove("hidden");
+    });
+  }
+
+  card.querySelectorAll(".chan-admin-item").forEach((btn) => {
     btn.addEventListener("click", async (e) => {
       e.stopPropagation();
+      const menu0 = card.querySelector(".chan-admin-menu");
+      if (menu0) menu0.classList.add("hidden");
       const act = btn.dataset.adminAct;
       if (act === "check") {
         btn.classList.add("spinning");
@@ -2794,6 +2844,107 @@ function channelCard(chan) {
   // user-driven through openPlayer, not an auto-tuning sweep on page load.
 
   return card;
+}
+
+// Close any open admin edit menu when clicking elsewhere.
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".chan-admin-edit") && !e.target.closest(".chan-admin-menu")) {
+    document.querySelectorAll(".chan-admin-menu").forEach((m) => m.classList.add("hidden"));
+  }
+});
+
+// ---------- Admin Panel: edited channels with live status ----------
+function renderAdminPanel() {
+  const body = document.getElementById("adminPanelBody");
+  if (!body) return;
+  if (!isAdminUser()) {
+    body.innerHTML = '<div class="chk-empty">Log in as admin (shamimadmin) to see edited channels.</div>';
+    return;
+  }
+  const ids = Object.keys(_channelOverrides || {});
+  if (!ids.length) {
+    body.innerHTML = '<div class="chk-empty">No edited channels yet. Use the ✏️ button on any channel card (Admin mode ON).</div>';
+    return;
+  }
+  const byId = {};
+  (typeof CHANNELS !== "undefined" && CHANNELS ? CHANNELS : []).forEach((c) => { byId[c.id] = c; });
+  const rows = ids.map((id) => {
+    const ov = _channelOverrides[id] || {};
+    const ch = byId[id];
+    const name = (ov.nameOverride || (ch && ch.name) || id);
+    const cat = ov.categoryOverride || (ch && ch.category) || "other";
+    const status = ch ? (ch.liveStatus || "checking") : "unknown";
+    const tags = [];
+    if (ov.hidden) tags.push('<span class="adm-tag adm-tag-hide">Hidden</span>');
+    if (ov.isNew) tags.push('<span class="adm-tag adm-tag-new">NEW</span>');
+    if (ov.nameOverride) tags.push('<span class="adm-tag">Renamed</span>');
+    if (ov.categoryOverride) tags.push('<span class="adm-tag">Category: ' + escHtml(cat) + '</span>');
+    return { id, name, cat, status, tags: tags.join(" "), chan: ch || null };
+  });
+  const counts = { on: 0, off: 0, checking: 0, unknown: 0, hidden: 0, fresh: 0 };
+  rows.forEach((r) => {
+    if (r.status === "on") counts.on++;
+    else if (r.status === "off") counts.off++;
+    else if (r.status === "checking") counts.checking++;
+    else counts.unknown++;
+    const ov = _channelOverrides[r.id] || {};
+    if (ov.hidden) counts.hidden++;
+    if (ov.isNew) counts.fresh++;
+  });
+  let html = `<div class="adm-summary">
+      <span><b>${rows.length}</b> edited</span>
+      <span class="w"><b>${counts.on}</b> ON</span>
+      <span class="d"><b>${counts.off}</b> OFF</span>
+      <span><b>${counts.checking}</b> checking</span>
+      <span><b>${counts.hidden}</b> hidden</span>
+      <span><b>${counts.fresh}</b> NEW</span>
+    </div>`;
+  html += '<div class="adm-list">' + rows.map((r) => {
+    const stCls = r.status === "on" ? "working" : r.status === "off" ? "dead" : "checking";
+    const stTxt = r.status === "on" ? "ON" : r.status === "off" ? "OFF" : r.status === "checking" ? "Checking…" : "Not in lists";
+    return `<div class="adm-row">
+      <span class="chk-dot ${stCls}" title="${stTxt}"></span>
+      <div class="adm-info">
+        <div class="adm-name" title="${escHtml(r.name)}">${escHtml(r.name)}</div>
+        <div class="adm-meta">${escHtml(r.cat)} · ${stTxt} · <span class="adm-id">${escHtml(r.id)}</span></div>
+      </div>
+      <div class="adm-tags">${r.tags}</div>
+      <div class="adm-actions">
+        <button class="chk-act" data-adm-open="${escHtml(r.id)}" title="Play / open"><i class="fa-solid fa-play"></i></button>
+        <button class="chk-act" data-adm-check="${escHtml(r.id)}" title="Check now"><i class="fa-solid fa-rotate"></i></button>
+        <button class="chk-act rm" data-adm-clear="${escHtml(r.id)}" title="Remove all edits"><i class="fa-solid fa-trash-can"></i></button>
+      </div>
+    </div>`;
+  }).join("") + "</div>";
+  body.innerHTML = html;
+  body.querySelectorAll("[data-adm-open]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const ch = byId[b.dataset.admOpen];
+      if (ch) openPlayer(ch);
+    });
+  });
+  body.querySelectorAll("[data-adm-check]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const ch = byId[b.dataset.admCheck];
+      if (!ch) return;
+      b.disabled = true;
+      try { await recheckChannelStatus(ch); } catch {}
+      b.disabled = false;
+      renderAdminPanel();
+    });
+  });
+  body.querySelectorAll("[data-adm-clear]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const id = b.dataset.admClear;
+      if (!confirm("Remove all admin edits for this channel?")) return;
+      try {
+        await setChannelOverride(id, { hidden: false, isNew: false, nameOverride: "", categoryOverride: "" });
+        toast("Edits removed");
+        try { applyFilters(); } catch {}
+        renderAdminPanel();
+      } catch (err) { toast(err.message || "Could not clear edits"); }
+    });
+  });
 }
 
 // ---------- Server / source filter menu ----------
@@ -3358,7 +3509,7 @@ function openSplitChannel(chan) {
   const statusEl = $("#sp-channel-status");
   if (statusEl) {
     const sourceList = chan.sourceTags && chan.sourceTags.size ? [...chan.sourceTags].join(", ") : "—";
-    statusEl.innerHTML = "▶ Category: <strong>" + (chan.group || "—") + "</strong> &nbsp;·&nbsp; Source: <strong>" + sourceList + "</strong>";
+    statusEl.innerHTML = "▶ Category: <strong>" + escHtml(categoryLabel(chan)) + "</strong> &nbsp;·&nbsp; Group: <strong>" + escHtml(chan.group || "—") + "</strong>";
   }
 
   const logo = $("#sp-logo-frame");
@@ -3782,7 +3933,7 @@ function playChannel(ch) {
   const statusEl = $("#player-channel-status");
   if (statusEl) {
     const sourceList = ch.sourceTags && ch.sourceTags.size ? [...ch.sourceTags].join(", ") : "—";
-    statusEl.innerHTML = `▶ Category: <strong>${ch.group || "—"}</strong> &nbsp;·&nbsp; Source: <strong>${sourceList}</strong>`;
+    statusEl.innerHTML = `▶ Category: <strong>${escHtml(categoryLabel(ch))}</strong> &nbsp;·&nbsp; Group: <strong>${escHtml(ch.group || "—")}</strong>`;
   }
   const logoFrame = $("#player-logo-frame");
   if (logoFrame) {
