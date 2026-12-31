@@ -5,6 +5,10 @@
 const M3U_URL_SHIPTV = "https://raw.githubusercontent.com/shiptv75/SHIPTV/refs/heads/main/playlist.m3u";
 const M3U_URL_KBTV = "https://iptv-kbtvpro.vercel.app/Bangladesh/isp/best/kb.m3u8";
 const M3U_URL_NEWISP = "https://iptv-kbtvpro.vercel.app/new/isp/Bangladesh/kb.m3u";
+const M3U_URL_XNIPTV = "https://raw.githubusercontent.com/tvbd/m3uplayer/refs/heads/main/m3u/xniptv.m3u";
+const M3U_URL_NAFITV = "https://raw.githubusercontent.com/nfiptv24-max/NAFITV/refs/heads/main/Nafitv24.m3u";
+const M3U_URL_Skytop = "https://raw.githubusercontent.com/shiptv75/skytop/refs/heads/main/playlist.m3u";
+const M3U_URL_JAGOBD = "https://raw.githubusercontent.com/sm-monirulislam/jago_bd_auto_update_playlist-/refs/heads/main/jago_bd.m3u";
 
 // ---- Live Events playlists (rendered in their own auto-scrolling "Live Events" bar) ----
 const M3U_URL_TAPMAD = "https://gist.githubusercontent.com/albatr0ssss/3cff7a26be49b1d352c15f615067e7cd/raw/tapmad_bd.m3u";
@@ -16,6 +20,10 @@ const M3U_SOURCES = [
   { url: M3U_URL_SHIPTV, type: "m3u", source: "SHIPTV" },
   { url: M3U_URL_KBTV, type: "m3u", source: "KBTV" },
   { url: M3U_URL_NEWISP, type: "m3u", source: "NEWISP" },
+  { url: M3U_URL_XNIPTV, type: "m3u", source: "XNIPTV" },
+  { url: M3U_URL_NAFITV, type: "m3u", source: "NafiTV" },
+  { url: M3U_URL_Skytop, type: "m3u", source: "SkyTop" },
+  { url: M3U_URL_JAGOBD, type: "m3u", source: "JagoBD" },
   { url: M3U_URL_FANCODE, type: "m3u", source: "FanCode" },
   { url: M3U_URL_FANCODE_BD, type: "json", source: "FanCode_BD" },
   { url: M3U_URL_TAPMAD, type: "m3u", source: "TapMad" },
@@ -401,6 +409,8 @@ function applyOverridesToChannels() {
       const ov = _channelOverrides[ch.id];
       ch._adminHidden = !!(ov && ov.hidden);
       if (ov && ov.isNew) ch.isNew = true;
+      if (ov && ov.nameOverride) ch.name = ov.nameOverride;
+      if (ov && ov.categoryOverride) ch.category = ov.categoryOverride;
     });
   } catch {}
 }
@@ -2685,6 +2695,8 @@ function channelCard(chan) {
          <button class="chan-admin-btn" data-admin-act="check" data-id="${chan.id}" title="Check channel now"><i class="fa-solid fa-rotate"></i></button>
          <button class="chan-admin-btn ${chan._adminHidden ? "on-hide" : ""}" data-admin-act="hide" data-id="${chan.id}" title="Hide for everyone"><i class="fa-solid fa-eye-slash"></i></button>
          <button class="chan-admin-btn ${chan.isNew ? "on-new" : ""}" data-admin-act="new" data-id="${chan.id}" title="Toggle NEW tag"><i class="fa-solid fa-tag"></i></button>
+         <button class="chan-admin-btn" data-admin-act="rename" data-id="${chan.id}" title="Rename channel (all users)"><i class="fa-solid fa-pen"></i></button>
+         <button class="chan-admin-btn" data-admin-act="category" data-id="${chan.id}" title="Change category (all users)"><i class="fa-solid fa-folder-open"></i></button>
        </span>`
     : "";
 
@@ -2724,16 +2736,43 @@ function channelCard(chan) {
         btn.classList.remove("spinning");
       } else if (act === "hide") {
         try {
-          await setChannelOverride(chan.id, { hidden: !chan._adminHidden, isNew: !!chan.isNew });
+          await setChannelOverride(chan.id, { hidden: !chan._adminHidden, isNew: !!chan.isNew, nameOverride: chan._nameOverride || "", categoryOverride: chan._categoryOverride || "" });
           toast(chan._adminHidden ? "Channel hidden for everyone" : "Channel visible again");
           applyFilters();
         } catch (err) { toast(err.message || "Could not update channel"); }
       } else if (act === "new") {
         try {
-          await setChannelOverride(chan.id, { hidden: !!chan._adminHidden, isNew: !chan.isNew });
+          await setChannelOverride(chan.id, { hidden: !!chan._adminHidden, isNew: !chan.isNew, nameOverride: chan._nameOverride || "", categoryOverride: chan._categoryOverride || "" });
           toast(chan.isNew ? "NEW tag added" : "NEW tag removed");
           applyFilters();
         } catch (err) { toast(err.message || "Could not update channel"); }
+      } else if (act === "rename") {
+        const nextName = prompt("Rename channel for everyone:\n(current: " + chan.name + ")", chan.name);
+        if (nextName === null) return;
+        const clean = String(nextName).trim().slice(0, 120);
+        if (!clean || clean === chan.name) return;
+        try {
+          chan._nameOverride = clean;
+          await setChannelOverride(chan.id, { hidden: !!chan._adminHidden, isNew: !!chan.isNew, nameOverride: clean, categoryOverride: chan._categoryOverride || "" });
+          chan.name = clean;
+          toast("Channel renamed for everyone");
+          applyFilters();
+        } catch (err) { toast(err.message || "Could not rename channel"); }
+      } else if (act === "category") {
+        const opts = [...CATEGORY_DEFS.map((d) => d.key), "other"];
+        const cur = chan.category || "other";
+        const pick = prompt("Change category for everyone:\n(" + opts.join(", ") + ")\ncurrent: " + cur, cur);
+        if (pick === null) return;
+        const key = String(pick).trim().toLowerCase();
+        if (!key || opts.indexOf(key) < 0) { toast("Unknown category: " + pick); return; }
+        try {
+          chan._categoryOverride = key;
+          const appliedKey = key === "other" ? "" : key;
+          await setChannelOverride(chan.id, { hidden: !!chan._adminHidden, isNew: !!chan.isNew, nameOverride: chan._nameOverride || "", categoryOverride: appliedKey });
+          chan.category = key;
+          toast("Category changed for everyone");
+          applyFilters();
+        } catch (err) { toast(err.message || "Could not change category"); }
       }
     });
   });
