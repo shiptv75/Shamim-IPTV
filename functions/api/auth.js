@@ -47,15 +47,17 @@ export async function onRequest(context) {
       if (!channelId) return json({ ok: false, error: 'channelId is required.' }, 400);
       const hidden = body.hidden ? 1 : 0;
       const isNew = body.isNew ? 1 : 0;
+      const nameOverride = String(body.nameOverride || '').trim().slice(0, 120);
+      const categoryOverride = String(body.categoryOverride || '').trim().slice(0, 40);
       const now = Date.now();
-      if (!hidden && !isNew) {
+      if (!hidden && !isNew && !nameOverride && !categoryOverride) {
         await db.prepare('DELETE FROM channel_overrides WHERE channel_id = ?').bind(channelId).run();
       } else {
         await db.prepare(
-          `INSERT INTO channel_overrides (channel_id, hidden, is_new, updated_at, updated_by)
-           VALUES (?, ?, ?, ?, ?)
-           ON CONFLICT(channel_id) DO UPDATE SET hidden = excluded.hidden, is_new = excluded.is_new, updated_at = excluded.updated_at, updated_by = excluded.updated_by`
-        ).bind(channelId, hidden, isNew, now, admin.id).run();
+          `INSERT INTO channel_overrides (channel_id, hidden, is_new, name_override, category_override, updated_at, updated_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(channel_id) DO UPDATE SET hidden = excluded.hidden, is_new = excluded.is_new, name_override = excluded.name_override, category_override = excluded.category_override, updated_at = excluded.updated_at, updated_by = excluded.updated_by`
+        ).bind(channelId, hidden, isNew, nameOverride, categoryOverride, now, admin.id).run();
       }
       const overrides = await getAdminOverrides(db);
       return json({ ok: true, overrides });
@@ -101,9 +103,13 @@ async function ensureSchema(db) {
       channel_id TEXT PRIMARY KEY,
       hidden INTEGER NOT NULL DEFAULT 0,
       is_new INTEGER NOT NULL DEFAULT 0,
+      name_override TEXT NOT NULL DEFAULT '',
+      category_override TEXT NOT NULL DEFAULT '',
       updated_at INTEGER NOT NULL,
       updated_by INTEGER
     )`).run();
+  try { await db.prepare("ALTER TABLE channel_overrides ADD COLUMN name_override TEXT NOT NULL DEFAULT ''").run(); } catch (e) {}
+  try { await db.prepare("ALTER TABLE channel_overrides ADD COLUMN category_override TEXT NOT NULL DEFAULT ''").run(); } catch (e) {}
 }
 
 // The built-in admin account name (created via register, promoted here).
@@ -116,10 +122,10 @@ async function promoteBuiltinAdmin(db) {
 }
 
 async function getAdminOverrides(db) {
-  const rows = await db.prepare('SELECT channel_id, hidden, is_new FROM channel_overrides').all();
+  const rows = await db.prepare('SELECT channel_id, hidden, is_new, name_override, category_override FROM channel_overrides').all();
   const out = {};
   (rows.results || []).forEach((r) => {
-    out[r.channel_id] = { hidden: !!r.hidden, isNew: !!r.is_new };
+    out[r.channel_id] = { hidden: !!r.hidden, isNew: !!r.is_new, nameOverride: r.name_override || '', categoryOverride: r.category_override || '' };
   });
   return out;
 }
