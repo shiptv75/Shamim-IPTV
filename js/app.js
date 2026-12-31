@@ -2724,16 +2724,10 @@ function channelCard(chan) {
     ? `<span class="chan-badge chan-badge-new">NEW</span>`
     : "";
 
-  // One edit button per card; clicking opens a small menu with every action.
+  // One edit button per card; clicking opens a fixed-position popup menu
+  // (positioned in viewport space so card/pane overflow can never clip it).
   const adminBar = adminModeOn()
-    ? `<button class="chan-admin-edit" data-admin-edit="${chan.id}" title="Edit channel (admin)"><i class="fa-solid fa-pen"></i></button>
-       <span class="chan-admin-menu hidden" data-admin-menu="${chan.id}">
-         <button class="chan-admin-item" data-admin-act="check" data-id="${chan.id}"><i class="fa-solid fa-rotate"></i> Check now</button>
-         <button class="chan-admin-item ${chan._adminHidden ? "on-hide" : ""}" data-admin-act="hide" data-id="${chan.id}"><i class="fa-solid fa-eye-slash"></i> ${chan._adminHidden ? "Unhide" : "Hide for everyone"}</button>
-         <button class="chan-admin-item ${chan.isNew ? "on-new" : ""}" data-admin-act="new" data-id="${chan.id}"><i class="fa-solid fa-tag"></i> ${chan.isNew ? "Remove NEW tag" : "Add NEW tag"}</button>
-         <button class="chan-admin-item" data-admin-act="rename" data-id="${chan.id}"><i class="fa-solid fa-pen"></i> Rename…</button>
-         <button class="chan-admin-item" data-admin-act="category" data-id="${chan.id}"><i class="fa-solid fa-folder-open"></i> Change category…</button>
-       </span>`
+    ? `<button class="chan-admin-edit" data-admin-edit="${chan.id}" title="Edit channel (admin)"><i class="fa-solid fa-pen"></i></button>`
     : "";
 
   card.innerHTML = `
@@ -2758,74 +2752,18 @@ function channelCard(chan) {
   `;
 
   card.addEventListener("click", (e) => {
-    if (e.target.closest(".chan-fav") || e.target.closest(".chan-split-add") || e.target.closest(".chan-admin-edit") || e.target.closest(".chan-admin-menu")) return;
+    if (e.target.closest(".chan-fav") || e.target.closest(".chan-split-add") || e.target.closest(".chan-admin-edit")) return;
     openPlayer(chan);
   });
 
-  // Single edit button toggles the action menu (one at a time).
+  // Single edit button toggles the shared fixed-position popup menu.
   const editBtn = card.querySelector(".chan-admin-edit");
   if (editBtn) {
     editBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      const menu = card.querySelector(".chan-admin-menu");
-      const wasOpen = menu && !menu.classList.contains("hidden");
-      document.querySelectorAll(".chan-admin-menu").forEach((m) => m.classList.add("hidden"));
-      if (menu && !wasOpen) menu.classList.remove("hidden");
+      openAdminMenuFor(chan, editBtn);
     });
   }
-
-  card.querySelectorAll(".chan-admin-item").forEach((btn) => {
-    btn.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      const menu0 = card.querySelector(".chan-admin-menu");
-      if (menu0) menu0.classList.add("hidden");
-      const act = btn.dataset.adminAct;
-      if (act === "check") {
-        btn.classList.add("spinning");
-        try { await recheckChannelStatus(chan); } catch {}
-        btn.classList.remove("spinning");
-      } else if (act === "hide") {
-        try {
-          await setChannelOverride(chan.id, { hidden: !chan._adminHidden, isNew: !!chan.isNew, nameOverride: chan._nameOverride || "", categoryOverride: chan._categoryOverride || "" });
-          toast(chan._adminHidden ? "Channel hidden for everyone" : "Channel visible again");
-          applyFilters();
-        } catch (err) { toast(err.message || "Could not update channel"); }
-      } else if (act === "new") {
-        try {
-          await setChannelOverride(chan.id, { hidden: !!chan._adminHidden, isNew: !chan.isNew, nameOverride: chan._nameOverride || "", categoryOverride: chan._categoryOverride || "" });
-          toast(chan.isNew ? "NEW tag added" : "NEW tag removed");
-          applyFilters();
-        } catch (err) { toast(err.message || "Could not update channel"); }
-      } else if (act === "rename") {
-        const nextName = prompt("Rename channel for everyone:\n(current: " + chan.name + ")", chan.name);
-        if (nextName === null) return;
-        const clean = String(nextName).trim().slice(0, 120);
-        if (!clean || clean === chan.name) return;
-        try {
-          chan._nameOverride = clean;
-          await setChannelOverride(chan.id, { hidden: !!chan._adminHidden, isNew: !!chan.isNew, nameOverride: clean, categoryOverride: chan._categoryOverride || "" });
-          chan.name = clean;
-          toast("Channel renamed for everyone");
-          applyFilters();
-        } catch (err) { toast(err.message || "Could not rename channel"); }
-      } else if (act === "category") {
-        const opts = [...CATEGORY_DEFS.map((d) => d.key), "other"];
-        const cur = chan.category || "other";
-        const pick = prompt("Change category for everyone:\n(" + opts.join(", ") + ")\ncurrent: " + cur, cur);
-        if (pick === null) return;
-        const key = String(pick).trim().toLowerCase();
-        if (!key || opts.indexOf(key) < 0) { toast("Unknown category: " + pick); return; }
-        try {
-          chan._categoryOverride = key;
-          const appliedKey = key === "other" ? "" : key;
-          await setChannelOverride(chan.id, { hidden: !!chan._adminHidden, isNew: !!chan.isNew, nameOverride: chan._nameOverride || "", categoryOverride: appliedKey });
-          chan.category = key;
-          toast("Category changed for everyone");
-          applyFilters();
-        } catch (err) { toast(err.message || "Could not change category"); }
-      }
-    });
-  });
 
   card.querySelector(".chan-fav").addEventListener("click", (e) => {
     e.stopPropagation();
@@ -2846,12 +2784,164 @@ function channelCard(chan) {
   return card;
 }
 
-// Close any open admin edit menu when clicking elsewhere.
+// ---------- Admin edit popup (fixed-position, never clipped) ----------
+let _adminMenuEl = null;
+let _adminMenuChan = null;
+
+function ensureAdminMenu() {
+  if (_adminMenuEl) return _adminMenuEl;
+  const m = document.createElement("div");
+  m.id = "chanAdminMenu";
+  m.className = "chan-admin-menu-fixed hidden";
+  m.setAttribute("role", "menu");
+  document.body.appendChild(m);
+  _adminMenuEl = m;
+  return m;
+}
+
+function closeAdminMenu() {
+  if (_adminMenuEl) _adminMenuEl.classList.add("hidden");
+  _adminMenuChan = null;
+}
+
+function openAdminMenuFor(chan, anchorBtn) {
+  const menu = ensureAdminMenu();
+  const same = _adminMenuChan && _adminMenuChan.id === chan.id && !menu.classList.contains("hidden");
+  if (same) { closeAdminMenu(); return; }
+  _adminMenuChan = chan;
+  const ov = _channelOverrides[chan.id] || {};
+  menu.innerHTML =
+    '<div class="chan-admin-item-head">' + escHtml(chan.name || chan.id) + '</div>' +
+    '<button type="button" class="chan-admin-item" data-act="check"><i class="fa-solid fa-rotate"></i> Check now</button>' +
+    '<button type="button" class="chan-admin-item' + (chan._adminHidden ? ' on-hide' : '') + '" data-act="hide"><i class="fa-solid fa-eye-slash"></i> ' + (chan._adminHidden ? 'Unhide for everyone' : 'Hide for everyone') + '</button>' +
+    '<button type="button" class="chan-admin-item' + (chan.isNew ? ' on-new' : '') + '" data-act="new"><i class="fa-solid fa-tag"></i> ' + (chan.isNew ? 'Remove NEW tag' : 'Add NEW tag') + '</button>' +
+    '<button type="button" class="chan-admin-item" data-act="rename"><i class="fa-solid fa-pen"></i> Rename…</button>' +
+    '<button type="button" class="chan-admin-item" data-act="category"><i class="fa-solid fa-folder-open"></i> Change category…</button>';
+  menu.querySelectorAll(".chan-admin-item").forEach((it) => {
+    it.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const act = it.dataset.act;
+      closeAdminMenu();
+      try {
+        if (act === "check") {
+          await recheckChannelStatus(chan);
+        } else if (act === "hide") {
+          await setChannelOverride(chan.id, { hidden: !chan._adminHidden, isNew: !!chan.isNew, nameOverride: chan._nameOverride || "", categoryOverride: chan._categoryOverride || "" });
+          toast(chan._adminHidden ? "Channel hidden for everyone" : "Channel visible again");
+          applyFilters();
+        } else if (act === "new") {
+          await setChannelOverride(chan.id, { hidden: !!chan._adminHidden, isNew: !chan.isNew, nameOverride: chan._nameOverride || "", categoryOverride: chan._categoryOverride || "" });
+          toast(chan.isNew ? "NEW tag added" : "NEW tag removed");
+          applyFilters();
+        } else if (act === "rename") {
+          const nextName = prompt("Rename channel for everyone:\n(current: " + chan.name + ")", chan.name);
+          if (nextName === null) return;
+          const clean = String(nextName).trim().slice(0, 120);
+          if (!clean || clean === chan.name) return;
+          chan._nameOverride = clean;
+          await setChannelOverride(chan.id, { hidden: !!chan._adminHidden, isNew: !!chan.isNew, nameOverride: clean, categoryOverride: chan._categoryOverride || "" });
+          chan.name = clean;
+          toast("Channel renamed for everyone");
+          applyFilters();
+        } else if (act === "category") {
+          const opts = [...CATEGORY_DEFS.map((d) => d.key), "other"];
+          const cur = _channelOverrides[chan.id] && _channelOverrides[chan.id].categoryOverride ? _channelOverrides[chan.id].categoryOverride : (chan.category || "other");
+          const pick = prompt("Change category for everyone:\n(" + opts.join(", ") + ")\ncurrent: " + cur, cur);
+          if (pick === null) return;
+          const key = String(pick).trim().toLowerCase();
+          if (!key || opts.indexOf(key) < 0) { toast("Unknown category: " + pick); return; }
+          chan._categoryOverride = key;
+          const appliedKey = key === "other" ? "" : key;
+          await setChannelOverride(chan.id, { hidden: !!chan._adminHidden, isNew: !!chan.isNew, nameOverride: chan._nameOverride || "", categoryOverride: appliedKey });
+          chan.category = key;
+          toast("Category changed for everyone");
+          applyFilters();
+          renderAdminPanel();
+        }
+      } catch (err) {
+        toast((err && err.message) || "Could not update channel");
+      }
+      renderAdminPanel();
+    });
+  });
+  // Position in viewport space, clamped to stay fully on screen.
+  const r = anchorBtn.getBoundingClientRect();
+  menu.classList.remove("hidden");
+  const mw = menu.offsetWidth || 220;
+  const mh = menu.offsetHeight || 200;
+  let left = r.right - mw;
+  let top = r.bottom + 6;
+  if (left < 8) left = 8;
+  if (left + mw > window.innerWidth - 8) left = window.innerWidth - mw - 8;
+  if (top + mh > window.innerHeight - 8) top = Math.max(8, r.top - mh - 6);
+  menu.style.left = left + "px";
+  menu.style.top = top + "px";
+}
+
+// ---------- Close admin menu on outside click / scroll / resize ----------
 document.addEventListener("click", (e) => {
-  if (!e.target.closest(".chan-admin-edit") && !e.target.closest(".chan-admin-menu")) {
-    document.querySelectorAll(".chan-admin-menu").forEach((m) => m.classList.add("hidden"));
-  }
+  if (!_adminMenuEl || _adminMenuEl.classList.contains("hidden")) return;
+  if (e.target.closest(".chan-admin-edit") || e.target.closest(".chan-admin-menu-fixed")) return;
+  closeAdminMenu();
 });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeAdminMenu();
+});
+window.addEventListener("resize", closeAdminMenu, { passive: true });
+window.addEventListener("scroll", closeAdminMenu, { passive: true, capture: true });
+
+// ---------- Category browser (all sources merged, grouped by category) ----------
+// Replaces the old per-source rows (XNIPTV / Nafi TV / ...) with one unified
+// list grouped by category (Sports, Bangla, Movies, ...). Rendered below
+// Live Events. Respects search text + source filter; the chip bar above the
+// sidebar still filters the sidebar grid.
+function renderCategoryBrowser() {
+  const host = document.getElementById("catBrowser");
+  const empty = document.getElementById("catEmptyState");
+  if (!host) return;
+  const section = document.getElementById("catBrowserSection");
+  const searchEl = document.getElementById("searchInput");
+  const q = searchEl ? searchEl.value.trim().toLowerCase() : "";
+  let pool = visibleChannels();
+  if (currentSourceFilter !== "all") {
+    pool = pool.filter((c) => c.sourceTags && c.sourceTags.has(currentSourceFilter));
+  }
+  if (q) {
+    pool = pool.filter((c) => c.name.toLowerCase().includes(q) || c.group.toLowerCase().includes(q));
+  }
+  host.innerHTML = "";
+  const byCategory = new Map();
+  pool.forEach((c) => {
+    const key = c.category || "other";
+    if (!byCategory.has(key)) byCategory.set(key, []);
+    byCategory.get(key).push(c);
+  });
+  const orderedKeys = [...CATEGORY_DEFS.map((d) => d.key), "other"];
+  let shown = 0;
+  orderedKeys.forEach((key) => {
+    const items = byCategory.get(key);
+    if (!items || !items.length) return;
+    shown += items.length;
+    const def = CATEGORY_DEFS.find((d) => d.key === key);
+    const label = def ? def.label.replace(/^[^A-Za-z0-9]+/, "").trim() || def.label : "Others";
+    const sec = document.createElement("div");
+    sec.className = "cat-section";
+    sec.innerHTML = `<div class="cat-section-title">${escHtml(label)} <span class="cs-count">${items.length}</span></div><div class="grid icon-grid"></div>`;
+    const sub = sec.querySelector(".icon-grid");
+    items.forEach((c) => sub.appendChild(channelCard(c)));
+    host.appendChild(sec);
+  });
+  if (empty) {
+    empty.classList.toggle("hidden", shown > 0);
+    const t = document.getElementById("catEmptyText");
+    const hint = document.getElementById("catEmptyHint");
+    if (t && hint) {
+      if (q) { t.textContent = "No channels found"; hint.textContent = "Try another name"; }
+      else { t.textContent = "No channels in this view"; hint.textContent = "Try a different source filter"; }
+    }
+  }
+  if (section) section.classList.toggle("hidden", shown === 0);
+}
 
 // ---------- Admin Panel: edited channels with live status ----------
 function renderAdminPanel() {
@@ -3090,6 +3180,7 @@ function applyFilters() {
   if (revealBtn) revealBtn.classList.toggle("hidden", !showReveal);
 
   renderGrid(list, currentChip === "all");
+  try { renderCategoryBrowser(); } catch {}
 }
 
 function toggleFav(id) {
