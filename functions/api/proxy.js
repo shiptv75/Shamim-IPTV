@@ -78,7 +78,10 @@ const ALLOWED_HOST_SUFFIXES = [
 
   // KBTV (kb.m3u8) HLS CDN. Streams already send CORS *, allowed here in case
   // a channel needs same-origin proxying.
-  "gpcdn.net"
+  "gpcdn.net",
+
+  // NEWISP (kb.m3u) HLS CDN, same reasoning as above.
+  "amaderftp.com"
 ];
 
 // আপস্ট্রিম খুব ধীর হলে রিকোয়েস্ট আটকে না থাকার জন্য
