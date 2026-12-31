@@ -2873,6 +2873,38 @@ body.sz-playing{ overflow:hidden; }
 /* ---- banner ads ---- */
 .site-banner{max-width:1360px;margin:10px auto 0;padding:0 16px}
 
+/* ---- Category browser (all sources merged, grouped by category) ---- */
+.cat-browser-section{ padding: 6px 20px 10px; }
+.cat-browser-section .cat-section{ margin-bottom:30px; }
+.cat-browser-section .cat-section-title{
+  font:800 15px var(--font-display); letter-spacing:.4px; margin:0 0 10px;
+}
+.cat-empty-hint{ display:block; margin-top:6px; font-size:12.5px; color:var(--muted-2); }
+@media (max-width: 860px){
+  .cat-browser-section{ padding: 4px 12px 6px; }
+}
+
+/* ---- Fixed admin edit popup (never clipped by card/pane overflow) ---- */
+.chan-admin-menu-fixed{
+  position:fixed; z-index:12000; min-width:210px;
+  display:flex; flex-direction:column; gap:2px; padding:6px;
+  background:rgba(8,12,20,.97); border:1px solid var(--line); border-radius:12px;
+  box-shadow:0 22px 50px rgba(0,0,0,.6);
+}
+.chan-admin-menu-fixed.hidden{ display:none; }
+.chan-admin-menu-fixed .chan-admin-item{
+  display:flex; align-items:center; gap:9px; width:100%; padding:8px 10px;
+  border-radius:8px; border:0; background:transparent; color:var(--text);
+  font:600 12px var(--font-body); cursor:pointer; text-align:left;
+}
+.chan-admin-menu-fixed .chan-admin-item:hover{ background:rgba(0,201,122,.12); }
+.chan-admin-menu-fixed .chan-admin-item.on-hide{ color:#fbbf24; }
+.chan-admin-menu-fixed .chan-admin-item.on-new{ color:#fb7185; }
+.chan-admin-menu-fixed .chan-admin-item-head{
+  padding:6px 10px 4px; font:800 11px var(--font-mono); letter-spacing:.6px;
+  color:var(--sig); text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+
 /* ---- Admin mode (logged-in admin account only) ---- */
 .admin-mode-btn.hidden{ display:none; }
 .admin-mode-btn.on{ color:#fff; border-color:var(--sig); background:linear-gradient(135deg,var(--sig),var(--sig-2)); box-shadow:0 8px 20px -12px rgba(0,201,122,.8); }
