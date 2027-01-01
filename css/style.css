@@ -101,18 +101,16 @@ a{ color: inherit; text-decoration: none; }
    stretches the full height of the top frame, into the header padding. */
 .brand{
   display:flex; align-items:center; justify-content:center;
-  align-self:stretch; margin:-12px 0; padding:0 20px;
-  width:clamp(210px, 20vw, 320px);
-  border-left:1px solid var(--line); border-right:1px solid var(--line);
-  background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.012));
+  align-self:stretch; margin:-12px 0; padding:0 24px;
+  width:clamp(320px, 24vw, 470px);
   transition: opacity .15s;
 }
 .brand:hover{ opacity:.85; }
-.brand-word{ font-family: var(--font-display); font-weight:800; font-size:clamp(20px, 1.7vw, 28px); letter-spacing:2px; white-space:nowrap; }
+.brand-word{ font-family: var(--font-display); font-weight:800; font-size:clamp(30px, 2.1vw, 42px); letter-spacing:3px; white-space:nowrap; transform:scaleX(1.22); }
 .brand-word span{ color: var(--glow); }
 
 .topbar-search{
-  flex:1 1 150px; max-width:320px; min-width:120px; margin:0;
+  flex:1 1 150px; max-width:320px; min-width:110px; margin:0;
   display:flex; align-items:center; gap:8px;
   background: var(--surface); border:1px solid var(--line); border-radius: 999px;
   padding: 9px 16px; color: var(--muted);
@@ -2846,13 +2844,13 @@ body.sz-playing{ overflow:hidden; }
 @media (max-width: 1700px){
   .topbar{ padding:10px 14px; gap:8px; }
   .topbar-left{ gap:8px; }
-  .topbar-tabs{ gap:6px; }
+  .topbar-tabs{ gap:4px; }
   .topbar-right{ gap:8px; }
   .topbar .server-filter-btn{ padding:6px 8px; font-size:11.5px; gap:4px; }
-  .brand{ margin:-10px 0; padding:0 12px; width:clamp(170px, 19vw, 240px); }
-  .brand-word{ font-size:16px; letter-spacing:1px; }
+  .brand{ margin:-10px 0; padding:0 16px; width:clamp(300px, 26vw, 410px); }
+  .brand-word{ font-size:34px; letter-spacing:2px; transform:scaleX(1.3); }
   .topbar-search{ padding:8px 12px; gap:6px; }
-  .live-clock{ padding:6px 8px; font-size:12px; letter-spacing:.5px; }
+  .live-clock{ padding:5px 8px; font-size:11.5px; letter-spacing:.5px; }
 }
 @media (max-width: 1320px){
   .topbar-search{ max-width:180px; }
@@ -2862,16 +2860,16 @@ body.sz-playing{ overflow:hidden; }
   .topbar-right .only-desktop-label{ display:none; }
   .topbar-left{ gap:8px; }
   .topbar-right{ gap:8px; }
-  .brand{ width:150px; padding:0 10px; }
-  .brand-word{ font-size:13px; letter-spacing:.6px; }
+  .brand{ width:240px; padding:0 12px; }
+  .brand-word{ font-size:22px; letter-spacing:1px; transform:scaleX(1.15); }
   .topbar-search{ max-width:150px; }
 }
 @media (max-width: 1050px){
   .topbar{ grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); }
   .topbar-clock{ display:none; }
   .topbar-right{ gap:8px; }
-  .brand{ width:140px; padding:0 10px; }
-  .brand-word{ font-size:12px; letter-spacing:.4px; }
+  .brand{ width:200px; padding:0 10px; }
+  .brand-word{ font-size:20px; letter-spacing:1px; transform:scaleX(1.1); }
   .topbar-tabs .only-desktop-label{ display:none; }
 }
 
@@ -3014,10 +3012,12 @@ body:not([data-page="home"]) .cat-browser-section{ display:none !important; }
    Sticky offsets below the header are raised to match the taller header. */
 @media (max-width: 1500px){
   .topbar-search{ max-width:200px; }
+  .topbar-tabs .only-desktop-label,
+  .topbar-right .only-desktop-label{ display:none; }
 }
 @media (min-width: 1241px) and (max-width: 1500px){
-  .brand{ width:clamp(170px, 18vw, 240px); }
-  .brand-word{ font-size:15px; letter-spacing:.8px; }
+  .brand{ width:300px; padding:0 14px; }
+  .brand-word{ font-size:26px; letter-spacing:1.5px; transform:scaleX(1.2); }
 }
 @media (max-width: 860px){
   .topbar{
@@ -3029,6 +3029,7 @@ body:not([data-page="home"]) .cat-browser-section{ display:none !important; }
   .topbar-clock{ display:none; }
   .topbar-left{ display:contents; }
   .brand{ grid-column:1; grid-row:1; align-self:center; margin:0; width:auto; padding:4px; border:none; background:transparent; }
+  .brand-word{ font-size:14px; letter-spacing:.6px; transform:none; }
   .topbar-tabs .only-desktop-label{ display:inline; }
   .topbar-tabs{ grid-column:2; grid-row:1; justify-self:end; gap:5px; }
   .topbar-search{ grid-column:1 / -1; grid-row:2; width:100%; max-width:none; min-width:0; }
