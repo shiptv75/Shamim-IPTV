@@ -18,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
 
-<link rel="stylesheet" href="/css/style.css?v=20261218f">
+<link rel="stylesheet" href="/css/style.css?v=20261218g">
 </head>
 <body>
 
@@ -305,16 +305,6 @@
   <!-- Banner ad slot: middle (configured via admin-config.json "banners.home_mid") -->
   <div id="bannerMid" class="site-banner hidden" aria-label="Advertisement" data-banner-slot="home_mid"></div>
 
-  <!-- ===== CHANNEL BROWSER: category sections (all sources merged) ===== -->
-  <section id="catBrowserSection" class="cat-browser-section">
-    <div id="catBrowser"></div>
-    <div id="catEmptyState" class="empty-state hidden">
-      <div class="empty-mark">📡</div>
-      <p id="catEmptyText">No channels found</p>
-      <span id="catEmptyHint" class="empty-state-hint">Try another name</span>
-    </div>
-  </section>
-
   <section id="liveEventsSection" class="row live-events-section">
     <div class="live-events-header">
       <h2 class="le-label"><span class="le-dot"></span><span class="le-title">LIVE EVENTS</span> <span class="le-count" id="leCount"></span></h2>
@@ -326,6 +316,16 @@
     </div>
     <div class="live-events-body">
       <div class="row-scroll" id="liveEventsRow"></div>
+    </div>
+  </section>
+
+  <!-- ===== CHANNEL BROWSER: category sections (all sources merged) ===== -->
+  <section id="catBrowserSection" class="cat-browser-section">
+    <div id="catBrowser"></div>
+    <div id="catEmptyState" class="empty-state hidden">
+      <div class="empty-mark">📡</div>
+      <p id="catEmptyText">No channels found</p>
+      <span id="catEmptyHint" class="empty-state-hint">Try another name</span>
     </div>
   </section>
 
@@ -997,9 +997,9 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mpegts.js/1.7.3/mpegts.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dashjs/5.3.0/legacy/umd/dash.all.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/shaka-player@4.16.59/dist/shaka-player.compiled.js"></script>
-<script src="/js/app.js?v=20261218f"></script>
-<script src="/app-live-events.js?v=20261218f"></script>
-<script src="/js/sportz.js?v=20261218f"></script>
-<script src="/js/movies.js?v=20261218f"></script>
+<script src="/js/app.js?v=20261218g"></script>
+<script src="/app-live-events.js?v=20261218g"></script>
+<script src="/js/sportz.js?v=20261218g"></script>
+<script src="/js/movies.js?v=20261218g"></script>
 </body>
 </html>
