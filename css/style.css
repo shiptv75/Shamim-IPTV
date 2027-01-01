@@ -2854,7 +2854,6 @@ body.sz-playing{ overflow:hidden; }
 }
 @media (max-width: 1320px){
   .topbar-search{ max-width:180px; }
-  .topbar-tabs .only-desktop-label{ display:none; }
 }
 @media (max-width: 1240px){
   .topbar-right .only-desktop-label{ display:none; }
@@ -2863,6 +2862,7 @@ body.sz-playing{ overflow:hidden; }
   .brand{ width:240px; padding:0 12px; }
   .brand-word{ font-size:22px; letter-spacing:1px; transform:scaleX(1.15); }
   .topbar-search{ max-width:150px; }
+  .topbar-search{ min-width:90px; }
 }
 @media (max-width: 1050px){
   .topbar{ grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); }
@@ -3012,7 +3012,8 @@ body:not([data-page="home"]) .cat-browser-section{ display:none !important; }
    Sticky offsets below the header are raised to match the taller header. */
 @media (max-width: 1500px){
   .topbar-search{ max-width:200px; }
-  .topbar-tabs .only-desktop-label,
+}
+@media (max-width: 1400px){
   .topbar-right .only-desktop-label{ display:none; }
 }
 @media (min-width: 1241px) and (max-width: 1500px){
