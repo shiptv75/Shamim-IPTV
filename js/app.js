@@ -411,6 +411,7 @@ function applyOverridesToChannels() {
       if (ov && ov.isNew) ch.isNew = true;
       if (ov && ov.nameOverride) ch.name = ov.nameOverride;
       if (ov && ov.categoryOverride) ch.category = ov.categoryOverride;
+      ch._sortOrder = ov ? (Number(ov.sortOrder) || 0) : 0;
     });
   } catch {}
 }
@@ -2816,7 +2817,8 @@ function openAdminMenuFor(chan, anchorBtn) {
     '<button type="button" class="chan-admin-item' + (chan._adminHidden ? ' on-hide' : '') + '" data-act="hide"><i class="fa-solid fa-eye-slash"></i> ' + (chan._adminHidden ? 'Unhide for everyone' : 'Hide for everyone') + '</button>' +
     '<button type="button" class="chan-admin-item' + (chan.isNew ? ' on-new' : '') + '" data-act="new"><i class="fa-solid fa-tag"></i> ' + (chan.isNew ? 'Remove NEW tag' : 'Add NEW tag') + '</button>' +
     '<button type="button" class="chan-admin-item" data-act="rename"><i class="fa-solid fa-pen"></i> Rename…</button>' +
-    '<button type="button" class="chan-admin-item" data-act="category"><i class="fa-solid fa-folder-open"></i> Change category…</button>';
+    '<button type="button" class="chan-admin-item" data-act="category"><i class="fa-solid fa-folder-open"></i> Change category…</button>' +
+    '<button type="button" class="chan-admin-item" data-act="position"><i class="fa-solid fa-arrow-down-wide-narrow"></i> Set position…</button>';
   menu.querySelectorAll(".chan-admin-item").forEach((it) => {
     it.addEventListener("click", async (e) => {
       e.stopPropagation();
@@ -2855,6 +2857,17 @@ function openAdminMenuFor(chan, anchorBtn) {
           await setChannelOverride(chan.id, { hidden: !!chan._adminHidden, isNew: !!chan.isNew, nameOverride: chan._nameOverride || "", categoryOverride: appliedKey });
           chan.category = key;
           toast("Category changed for everyone");
+          applyFilters();
+          renderAdminPanel();
+        } else if (act === "position") {
+          const curPos = chan._sortOrder || 0;
+          const pick = prompt("Set display position for everyone:\n(lower number = earlier; 0 = default order)\ncurrent: " + (curPos || "default"), curPos ? String(curPos) : "");
+          if (pick === null) return;
+          const num = parseInt(String(pick).trim(), 10);
+          if (isNaN(num) || num < 0 || num > 999999) { toast("Enter a number between 0 and 999999"); return; }
+          chan._sortOrder = num;
+          await setChannelOverride(chan.id, { hidden: !!chan._adminHidden, isNew: !!chan.isNew, nameOverride: chan._nameOverride || "", categoryOverride: chan._categoryOverride || "", sortOrder: num });
+          toast("Position saved for everyone");
           applyFilters();
           renderAdminPanel();
         }
@@ -2969,6 +2982,7 @@ function renderAdminPanel() {
     if (ov.isNew) tags.push('<span class="adm-tag adm-tag-new">NEW</span>');
     if (ov.nameOverride) tags.push('<span class="adm-tag">Renamed</span>');
     if (ov.categoryOverride) tags.push('<span class="adm-tag">Category: ' + escHtml(cat) + '</span>');
+    if (ov.sortOrder) tags.push('<span class="adm-tag">Pos ' + ov.sortOrder + '</span>');
     return { id, name, cat, status, tags: tags.join(" "), chan: ch || null };
   });
   const counts = { on: 0, off: 0, checking: 0, unknown: 0, hidden: 0, fresh: 0 };
@@ -3028,7 +3042,7 @@ function renderAdminPanel() {
       const id = b.dataset.admClear;
       if (!confirm("Remove all admin edits for this channel?")) return;
       try {
-        await setChannelOverride(id, { hidden: false, isNew: false, nameOverride: "", categoryOverride: "" });
+        await setChannelOverride(id, { hidden: false, isNew: false, nameOverride: "", categoryOverride: "", sortOrder: 0 });
         toast("Edits removed");
         try { applyFilters(); } catch {}
         renderAdminPanel();
