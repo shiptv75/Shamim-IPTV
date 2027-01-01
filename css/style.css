@@ -102,7 +102,7 @@ a{ color: inherit; text-decoration: none; }
 .brand{
   display:flex; align-items:center; justify-content:center;
   align-self:stretch; margin:-12px 0; padding:0 20px;
-  width:clamp(230px, 22vw, 360px);
+  width:clamp(210px, 20vw, 320px);
   border-left:1px solid var(--line); border-right:1px solid var(--line);
   background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.012));
   transition: opacity .15s;
@@ -112,7 +112,7 @@ a{ color: inherit; text-decoration: none; }
 .brand-word span{ color: var(--glow); }
 
 .topbar-search{
-  flex:1 1 120px; max-width:320px; min-width:0; margin:0;
+  flex:1 1 150px; max-width:320px; min-width:120px; margin:0;
   display:flex; align-items:center; gap:8px;
   background: var(--surface); border:1px solid var(--line); border-radius: 999px;
   padding: 9px 16px; color: var(--muted);
@@ -2843,7 +2843,7 @@ body.sz-playing{ overflow:hidden; }
 }
 
 /* Header: the center clock is desktop-only; on phones the header goes compact */
-@media (max-width: 1400px){
+@media (max-width: 1700px){
   .topbar{ padding:10px 14px; gap:8px; }
   .topbar-left{ gap:8px; }
   .topbar-tabs{ gap:6px; }
@@ -2856,6 +2856,7 @@ body.sz-playing{ overflow:hidden; }
 }
 @media (max-width: 1320px){
   .topbar-search{ max-width:180px; }
+  .topbar-tabs .only-desktop-label{ display:none; }
 }
 @media (max-width: 1240px){
   .topbar-right .only-desktop-label{ display:none; }
@@ -3015,7 +3016,7 @@ body:not([data-page="home"]) .cat-browser-section{ display:none !important; }
   .topbar-search{ max-width:200px; }
 }
 @media (min-width: 1241px) and (max-width: 1500px){
-  .brand{ width:clamp(190px, 20vw, 280px); }
+  .brand{ width:clamp(170px, 18vw, 240px); }
   .brand-word{ font-size:15px; letter-spacing:.8px; }
 }
 @media (max-width: 860px){
