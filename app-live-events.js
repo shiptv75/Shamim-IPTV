@@ -1042,13 +1042,8 @@
     };
 
     var anchor = liveElement;
-    if (typeof ADMIN_PLAYLISTS !== "undefined" && Array.isArray(ADMIN_PLAYLISTS)) {
-      ADMIN_PLAYLISTS.forEach(function (definition) {
-        var section = createSection(definition.name, definition.name, anchor);
-        section._definition = definition;
-        anchor = section.element;
-      });
-    }
+    // Per-source playlist rows (XNIPTV, Nafi TV, ...) intentionally removed:
+    // all channels now show merged in the category browser below Live Events.
     var recentSection = createSection(RECENT_TAB, "Last Watched & Favs", anchor);
     setupRowScroll(liveRow);
     startGlobalScroll();
