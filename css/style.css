@@ -2881,9 +2881,13 @@ body.sz-playing{ overflow:hidden; }
 @media (max-width: 860px){
   .cat-browser-section{ padding: 4px 12px 6px; }
 }
-/* Category cards match the sidebar grid size (3 columns, icon tiles). */
-.cat-browser-section .icon-grid{ grid-template-columns: repeat(3, 1fr); max-width:860px; }
-.cat-browser-section .icon-grid .chan-card{ padding:6px 5px 6px; gap:5px; }
+/* Category cards match the sidebar grid size (small fixed tiles). */
+.cat-browser-section .icon-grid{
+  display:flex; flex-wrap:wrap; gap:8px; max-width:none;
+}
+.cat-browser-section .icon-grid .chan-card{
+  flex:0 0 118px; width:118px; padding:6px 5px 6px; gap:5px;
+}
 .cat-browser-section .icon-grid .chan-icon-box{ padding:5%; border-radius:12px; }
 .cat-browser-section .icon-grid .chan-name{ font-size:10.5px; }
 .cat-browser-section .icon-grid .chan-fav{ width:19px; height:19px; top:4px; left:4px; }
@@ -2891,6 +2895,9 @@ body.sz-playing{ overflow:hidden; }
 .cat-browser-section .icon-grid .chan-status{ top:4px; right:4px; font-size:7.5px; padding:1px 5px; }
 .cat-browser-section .icon-grid .chan-pin-mark{ font-size:10px; top:4px; left:4px; }
 .cat-browser-section .icon-grid .chan-split-add{ width:18px; height:18px; bottom:4px; right:4px; font-size:8px; }
+@media (max-width: 860px){
+  .cat-browser-section .icon-grid .chan-card{ flex-basis:104px; width:104px; }
+}
 
 /* ---- Fixed admin edit popup (never clipped by card/pane overflow) ---- */
 .chan-admin-menu-fixed{
