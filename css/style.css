@@ -2040,7 +2040,7 @@ html[data-theme="light"] .pg-code{ background:#f7f9fc; color:#1b2733; }
   box-shadow: 0 10px 26px -12px rgba(0,201,122,.55);
 }
 .le-logo{
-  position:relative; width:100%;
+  position:relative; width:100%; flex:0 0 auto;
   border-radius:12px; border:1px solid rgba(255,255,255,.08);
   background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.015));
   display:flex; align-items:center; justify-content:center;
