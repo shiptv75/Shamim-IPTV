@@ -2873,13 +2873,19 @@ body.sz-playing{ overflow:hidden; }
 
 /* ---- Category browser (all sources merged, grouped by category) ---- */
 .cat-browser-section{ padding: 6px 20px 10px; }
-.cat-browser-section .cat-section{ margin-bottom:30px; }
+.cat-browser-section .cat-section{
+  margin-bottom:22px; border:1px solid var(--line); border-radius:var(--r-lg);
+  padding:14px 16px 16px; background:var(--surface);
+  box-shadow:0 4px 20px rgba(0,0,0,.18);
+}
 .cat-browser-section .cat-section-title{
-  font:800 15px var(--font-display); letter-spacing:.4px; margin:0 0 10px;
+  font:800 15px var(--font-display); letter-spacing:.4px; margin:0 0 12px;
+  padding-bottom:8px; border-bottom:1px solid var(--line);
 }
 .cat-empty-hint{ display:block; margin-top:6px; font-size:12.5px; color:var(--muted-2); }
 @media (max-width: 860px){
   .cat-browser-section{ padding: 4px 12px 6px; }
+  .cat-browser-section .cat-section{ padding:12px; }
 }
 /* Category cards match the sidebar grid size (small fixed tiles). */
 .cat-browser-section .icon-grid{
@@ -2898,6 +2904,8 @@ body.sz-playing{ overflow:hidden; }
 @media (max-width: 860px){
   .cat-browser-section .icon-grid .chan-card{ flex-basis:104px; width:104px; }
 }
+/* Category browser only on Home (hidden on other routes). */
+body:not([data-page="home"]) .cat-browser-section{ display:none !important; }
 
 /* ---- Fixed admin edit popup (never clipped by card/pane overflow) ---- */
 .chan-admin-menu-fixed{
