@@ -2848,7 +2848,7 @@ body.sz-playing{ overflow:hidden; }
   .topbar-right{ gap:8px; }
   .topbar .server-filter-btn{ padding:6px 8px; font-size:11.5px; gap:4px; }
   .brand{ margin:-10px 0; padding:0 16px; width:clamp(300px, 26vw, 410px); }
-  .brand-word{ font-size:34px; letter-spacing:2px; transform:scaleX(1.3); }
+  .brand-word{ font-size:34px; letter-spacing:2px; transform:scaleX(1.18); }
   .topbar-search{ padding:8px 12px; gap:6px; }
   .live-clock{ padding:5px 8px; font-size:11.5px; letter-spacing:.5px; }
 }
@@ -3017,7 +3017,7 @@ body:not([data-page="home"]) .cat-browser-section{ display:none !important; }
 }
 @media (min-width: 1241px) and (max-width: 1500px){
   .brand{ width:300px; padding:0 14px; }
-  .brand-word{ font-size:26px; letter-spacing:1.5px; transform:scaleX(1.2); }
+  .brand-word{ font-size:26px; letter-spacing:1.5px; transform:scaleX(1.12); }
 }
 @media (max-width: 860px){
   .topbar{
