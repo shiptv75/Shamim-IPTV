@@ -137,7 +137,8 @@ a{ color: inherit; text-decoration: none; }
 .only-desktop-label{ display:inline; }
 .only-desktop-label{ display:inline; }
 @media (max-width: 860px){
-  .only-desktop-label{ display:none; }
+  .topbar-tabs .only-desktop-label{ display:inline; }
+  .topbar-right .only-desktop-label{ display:none; }
 }
 
 /* ============ ZONE NAV ============ */
@@ -2882,6 +2883,14 @@ body.sz-playing{ overflow:hidden; }
 }
 /* Category cards match the sidebar grid size (3 columns, icon tiles). */
 .cat-browser-section .icon-grid{ grid-template-columns: repeat(3, 1fr); max-width:860px; }
+.cat-browser-section .icon-grid .chan-card{ padding:6px 5px 6px; gap:5px; }
+.cat-browser-section .icon-grid .chan-icon-box{ padding:5%; border-radius:12px; }
+.cat-browser-section .icon-grid .chan-name{ font-size:10.5px; }
+.cat-browser-section .icon-grid .chan-fav{ width:19px; height:19px; top:4px; left:4px; }
+.cat-browser-section .icon-grid .chan-fav svg{ width:11px; height:11px; }
+.cat-browser-section .icon-grid .chan-status{ top:4px; right:4px; font-size:7.5px; padding:1px 5px; }
+.cat-browser-section .icon-grid .chan-pin-mark{ font-size:10px; top:4px; left:4px; }
+.cat-browser-section .icon-grid .chan-split-add{ width:18px; height:18px; bottom:4px; right:4px; font-size:8px; }
 
 /* ---- Fixed admin edit popup (never clipped by card/pane overflow) ---- */
 .chan-admin-menu-fixed{
