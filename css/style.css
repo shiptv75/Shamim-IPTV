@@ -2026,7 +2026,7 @@ html[data-theme="light"] .pg-code{ background:#f7f9fc; color:#1b2733; }
 /* Live Events cards: wider than channel cards, dark themed, team-vs-team
    layout for Sportz matches (both flags + team names, Sportz-tab style). */
 .le-card{
-  flex:0 0 auto; width:230px; scroll-snap-align:start;
+  flex:0 0 auto; width:230px; scroll-snap-align:start; align-self:flex-start;
   display:flex; flex-direction:column; gap:6px;
   padding:10px 12px 12px;
   background: linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,.015)), var(--surface);
@@ -2040,7 +2040,7 @@ html[data-theme="light"] .pg-code{ background:#f7f9fc; color:#1b2733; }
   box-shadow: 0 10px 26px -12px rgba(0,201,122,.55);
 }
 .le-logo{
-  position:relative; width:100%; flex:0 0 auto;
+  position:relative; width:100%; flex:0 0 auto; align-self:flex-start;
   border-radius:12px; border:1px solid rgba(255,255,255,.08);
   background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.015));
   display:flex; align-items:center; justify-content:center;
