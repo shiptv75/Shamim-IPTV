@@ -2027,8 +2027,8 @@ html[data-theme="light"] .pg-code{ background:#f7f9fc; color:#1b2733; }
    layout for Sportz matches (both flags + team names, Sportz-tab style). */
 .le-card{
   flex:0 0 auto; width:230px; scroll-snap-align:start;
-  display:flex; flex-direction:column; gap:8px;
-  padding:12px;
+  display:flex; flex-direction:column; gap:6px;
+  padding:10px 12px 12px;
   background: linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,.015)), var(--surface);
   border:1px solid var(--line); border-radius: var(--r-md);
   cursor:pointer;
@@ -2046,9 +2046,9 @@ html[data-theme="light"] .pg-code{ background:#f7f9fc; color:#1b2733; }
   display:flex; align-items:center; justify-content:center;
   overflow:hidden;
 }
-.le-logo-single{ aspect-ratio:16/9; padding:16px; }
+.le-logo-single{ aspect-ratio:16/9; padding:12px; }
 .le-logo-single img{ width:100%; height:100%; object-fit:contain; }
-.le-logo-dual{ padding:14px 10px 10px; }
+.le-logo-dual{ padding:12px 10px 8px; }
 .le-logo .chan-logo-fallback{
   width:100%; text-align:center;
   font-family: var(--font-display); font-weight:700; font-size:15px; color: var(--sig);
@@ -2081,18 +2081,9 @@ html[data-theme="light"] .pg-code{ background:#f7f9fc; color:#1b2733; }
   background:rgba(2,6,16,.82); color:#fff; border:1px solid rgba(255,255,255,.18);
   font-family: var(--font-mono); font-size:9px; font-weight:800; letter-spacing:.5px;
 }
-.le-badge{
-  position:absolute; top:6px; left:6px; z-index:2;
-  font-family: var(--font-mono); font-size:8px; font-weight:800; letter-spacing:.6px;
-  padding:2px 6px; border-radius:5px;
-  background: var(--danger); color:#fff;
-}
-.le-badge.status-on{
-  background: var(--glow); color:#04170c;
-  box-shadow: 0 0 9px rgba(0,217,132,.55);
-}
-.le-badge.status-off{ background: var(--danger); color:#fff; }
-.le-badge.status-checking{ background: rgba(120,130,150,.75); color:#fff; }
+/* Live Events are live by definition — no ON/OFF badge needed on the card.
+   (OFF/checking states still dim the card via .is-off.) */
+.le-badge{ display:none !important; }
 .le-card.is-off{ opacity:.62; }
 .le-name{
   font-size:12px; font-weight:600; line-height:1.3; text-align:center; color: var(--text);
