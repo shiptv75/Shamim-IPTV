@@ -2586,7 +2586,20 @@ function isChannelVisible(chan) {
   return true;
 }
 function visibleChannels() {
-  return CHANNELS.filter(isChannelVisible);
+  // Admin-set positions come first (lowest position number first). Channels
+  // without a position (0) keep their original playlist order after them.
+  return CHANNELS.filter(isChannelVisible)
+    .map((c, i) => ({ c, i }))
+    .sort((a, b) => {
+      const ap = Number(a.c._sortOrder) || 0;
+      const bp = Number(b.c._sortOrder) || 0;
+      const aPos = ap > 0;
+      const bPos = bp > 0;
+      if (aPos && bPos && ap !== bp) return ap - bp;
+      if (aPos !== bPos) return aPos ? -1 : 1;
+      return a.i - b.i;
+    })
+    .map((x) => x.c);
 }
 
 function chipCounts() {
@@ -2983,7 +2996,14 @@ function renderAdminPanel() {
     if (ov.nameOverride) tags.push('<span class="adm-tag">Renamed</span>');
     if (ov.categoryOverride) tags.push('<span class="adm-tag">Category: ' + escHtml(cat) + '</span>');
     if (ov.sortOrder) tags.push('<span class="adm-tag">Pos ' + ov.sortOrder + '</span>');
-    return { id, name, cat, status, tags: tags.join(" "), chan: ch || null };
+    return { id, name, cat, status, tags: tags.join(" "), chan: ch || null, sortOrder: Number(ov.sortOrder) || 0 };
+  });
+  rows.sort((a, b) => {
+    const aPos = a.sortOrder > 0;
+    const bPos = b.sortOrder > 0;
+    if (aPos && bPos && a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+    if (aPos !== bPos) return aPos ? -1 : 1;
+    return String(a.name).localeCompare(String(b.name));
   });
   const counts = { on: 0, off: 0, checking: 0, unknown: 0, hidden: 0, fresh: 0 };
   rows.forEach((r) => {
