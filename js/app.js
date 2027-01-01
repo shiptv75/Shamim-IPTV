@@ -3093,13 +3093,39 @@ function setupServerFilterMenu() {
 
 // ---------- Grid ----------
 function renderGrid(list, grouped) {
-  // The sidebar grid is no longer used: channels now live in the full-width
-  // category browser below Live Events (see renderCategoryBrowser). Clear the
-  // sidebar so stale duplicate cards never show, and just update emptiness.
   const grid = $("#mainGrid");
-  if (grid) grid.innerHTML = "";
-  const empty = $("#emptyState");
-  if (empty) empty.classList.toggle("hidden", list.length > 0);
+  grid.innerHTML = "";
+  $("#emptyState").classList.toggle("hidden", list.length > 0);
+
+  if (!grouped) {
+    list.forEach((c) => grid.appendChild(channelCard(c)));
+    return;
+  }
+
+  // Grouped view (sidebar, "All" chip): one sub-section per category.
+  const byCategory = new Map();
+  list.forEach((c) => {
+    if (!byCategory.has(c.category)) byCategory.set(c.category, []);
+    byCategory.get(c.category).push(c);
+  });
+
+  const orderedKeys = [...CATEGORY_DEFS.map((d) => d.key), "other"];
+  orderedKeys.forEach((key) => {
+    const items = byCategory.get(key);
+    if (!items || !items.length) return;
+    const def = CATEGORY_DEFS.find((d) => d.key === key);
+    const label = def ? def.label : "Others";
+
+    const section = document.createElement("div");
+    section.className = "cat-section";
+    section.innerHTML = `
+      <div class="cat-section-title">${label} <span class="cs-count">${items.length}</span></div>
+      <div class="grid icon-grid"></div>
+    `;
+    const subGrid = section.querySelector(".icon-grid");
+    items.forEach((c) => subGrid.appendChild(channelCard(c)));
+    grid.appendChild(section);
+  });
 }
 
 function applyFilters() {
