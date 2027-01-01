@@ -2088,7 +2088,7 @@ html[data-theme="light"] .pg-code{ background:#f7f9fc; color:#1b2733; }
 .le-name{
   font-size:12px; font-weight:600; line-height:1.3; text-align:center; color: var(--text);
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
-  overflow-wrap:anywhere; min-height:31px;
+  overflow-wrap:anywhere; min-height:0;
 }
 .le-group{
   font-family: var(--font-mono); font-size:9.5px; letter-spacing:.4px; text-transform:uppercase;
