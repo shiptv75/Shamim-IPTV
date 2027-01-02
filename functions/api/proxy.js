@@ -81,7 +81,10 @@ const ALLOWED_HOST_SUFFIXES = [
   "gpcdn.net",
 
   // NEWISP (kb.m3u) HLS CDN, same reasoning as above.
-  "amaderftp.com"
+  "amaderftp.com",
+
+  // BDIX Super Fast playlist stream host (plain-HTTP TS streams, no CORS).
+  "dvltv.cc"
 ];
 
 // আপস্ট্রিম খুব ধীর হলে রিকোয়েস্ট আটকে না থাকার জন্য
