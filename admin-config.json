@@ -184,5 +184,63 @@
       "alt": "Advertisement",
       "label": "Ad"
     }
+  },
+  "proxySources": [
+    "FanCode",
+    "FanCode_BD",
+    "TapMad",
+    "SonyLiv",
+    "BDIX Super Fast"
+  ],
+  "playlistChannels": {
+    "_help": "Prottek playlist/source er jonne alada rule. mode: all = sob channel dekhabe, none = kono channel dekhabe na, only = shudhu channels list er channel gulo dekhabe, exclude = channels list er channel gulo bad diye baki sob dekhabe. key holo playlist/source er naam (Servers menu te jemon dekhay). channels list e channel er naam likhte hobe playlist e jemon ache temon vabe.",
+    "SHIPTV": {
+      "mode": "all",
+      "channels": []
+    },
+    "KBTV": {
+      "mode": "all",
+      "channels": []
+    },
+    "NEWISP": {
+      "mode": "all",
+      "channels": []
+    },
+    "XNIPTV": {
+      "mode": "all",
+      "channels": []
+    },
+    "NafiTV": {
+      "mode": "all",
+      "channels": []
+    },
+    "SkyTop": {
+      "mode": "all",
+      "channels": []
+    },
+    "JagoBD": {
+      "mode": "all",
+      "channels": []
+    },
+    "FanCode": {
+      "mode": "all",
+      "channels": []
+    },
+    "FanCode_BD": {
+      "mode": "all",
+      "channels": []
+    },
+    "TapMad": {
+      "mode": "all",
+      "channels": []
+    },
+    "SonyLiv": {
+      "mode": "all",
+      "channels": []
+    },
+    "BDIX Super Fast": {
+      "mode": "all",
+      "channels": []
+    }
   }
 }
