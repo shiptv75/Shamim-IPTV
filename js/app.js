@@ -9,6 +9,7 @@ const M3U_URL_XNIPTV = "https://raw.githubusercontent.com/tvbd/m3uplayer/refs/he
 const M3U_URL_NAFITV = "https://raw.githubusercontent.com/nfiptv24-max/NAFITV/refs/heads/main/Nafitv24.m3u";
 const M3U_URL_Skytop = "https://raw.githubusercontent.com/shiptv75/skytop/refs/heads/main/playlist.m3u";
 const M3U_URL_JAGOBD = "https://raw.githubusercontent.com/sm-monirulislam/jago_bd_auto_update_playlist-/refs/heads/main/jago_bd.m3u";
+const M3U_URL_BDIX = "https://raw.githubusercontent.com/iptvmaxmupro/Iptvmaxm3upro/refs/heads/main/BDIX%20SUPER%20FAST%20.m3u";
 
 // ---- Live Events playlists (rendered in their own auto-scrolling "Live Events" bar) ----
 const M3U_URL_TAPMAD = "https://gist.githubusercontent.com/albatr0ssss/3cff7a26be49b1d352c15f615067e7cd/raw/tapmad_bd.m3u";
@@ -28,6 +29,7 @@ const M3U_SOURCES = [
   { url: M3U_URL_FANCODE_BD, type: "json", source: "FanCode_BD" },
   { url: M3U_URL_TAPMAD, type: "m3u", source: "TapMad" },
   { url: M3U_URL_SONYLIV, type: "m3u", source: "SonyLiv" },
+  { url: M3U_URL_BDIX, type: "m3u", source: "BDIX Super Fast" },
 ];
 const SOURCE_NAMES = M3U_SOURCES.map((s) => s.source);
 
@@ -74,7 +76,7 @@ function isProxyUrl(url) {
 // Referer) — this is exactly what the old playlist=fancode proxy route used
 // to do for them before the proxy was removed. Override from admin-config.json
 // with "proxySources": [...] ; use [] to turn it off completely.
-let PROXY_SOURCES = new Set(["FanCode", "FanCode_BD", "TapMad", "SonyLiv"]);
+let PROXY_SOURCES = new Set(["FanCode", "FanCode_BD", "TapMad", "SonyLiv", "BDIX Super Fast"]);
 const PROXIED_URLS = new Set(); // raw stream URLs that came from a PROXY_SOURCES playlist
 
 // DASH streams carry their ClearKey kid/key in the M3U's #KODIPROP lines. Keep
@@ -1311,6 +1313,10 @@ function mergeAllChannels(sourceResults) {
       // instead of its own — this is what lets "Tsports" / "T Sports HD" /
       // etc. from different playlists all land on one single channel card.
       const canonicalName = ADMIN_CHANNEL_ALIASES.get(slugify(entry.name)) || entry.name;
+      // Per-playlist visibility from admin-config ("playlistChannels"): skip
+      // this entry entirely if its source's rule hides it. Other sources
+      // carrying the same channel are unaffected (they merge separately).
+      if (!playlistEntryAllowed(source, entry.name, canonicalName)) return;
       const key = slugify(canonicalName);
       if (!merged.has(key)) {
         merged.set(key, {
@@ -1535,11 +1541,39 @@ function hideSplash() {
 // redeploy of index.html/app.js/style.css ever needed for this.
 // File shape: { "pinned": ["T Sports", "Gazi TV"], "hidden": ["Some Channel"] }
 // Matching is by channel name, case-insensitive, spaces/punctuation ignored.
-const ADMIN_CONFIG_URL = "https://raw.githubusercontent.com/shiptv75/Obiram/main/admin-config.json";
+const ADMIN_CONFIG_URL = "https://raw.githubusercontent.com/shiptv75/Shamim-IPTV/main/admin-config.json";
 let ADMIN_PINNED_SLUGS = [];
 let ADMIN_HIDDEN_SLUGS = [];
+let ADMIN_PLAYLIST_CHANNELS = new Map();
 
-const ADMIN_CONFIG_CACHE_KEY = "obiram_admin_config_cache_v1";
+const ADMIN_CONFIG_CACHE_KEY = "obiram_admin_config_cache_v2";
+
+// Normalizes one "playlistChannels" rule from admin-config.json:
+//   "all" / "none"            -> mode only
+//   ["Channel A", "B"]        -> { mode: "only", channels: [...] }
+//   { "mode": "only|exclude|all|none", "channels": [...] }
+function normalizePlaylistChannelRule(rule) {
+  if (Array.isArray(rule)) return { mode: "only", slugs: new Set(rule.map((x) => slugify(String(x)))) };
+  if (typeof rule === "string") return { mode: rule.trim().toLowerCase(), slugs: new Set() };
+  if (rule && typeof rule === "object") {
+    const mode = String(rule.mode || "all").trim().toLowerCase();
+    const list = Array.isArray(rule.channels) ? rule.channels : [];
+    return { mode, slugs: new Set(list.map((x) => slugify(String(x)))) };
+  }
+  return { mode: "all", slugs: new Set() };
+}
+
+// Should this playlist entry be shown? The rule is per source, and matching
+// uses BOTH the raw playlist name and its canonical (alias-resolved) name,
+// slugified — same matching style as pinned/hidden.
+function playlistEntryAllowed(source, rawName, canonicalName) {
+  const rule = ADMIN_PLAYLIST_CHANNELS.get(String(source || "").toLowerCase());
+  if (!rule) return true;
+  if (rule.mode === "none") return false;
+  if (rule.mode === "only") return rule.slugs.has(slugify(rawName)) || rule.slugs.has(slugify(canonicalName));
+  if (rule.mode === "exclude") return !(rule.slugs.has(slugify(rawName)) || rule.slugs.has(slugify(canonicalName)));
+  return true; // "all" and anything unknown stays visible
+}
 const ADMIN_CONFIG_CACHE_TTL = 20 * 60 * 1000; // 20 minutes
 
 function applyAdminConfigData(data) {
@@ -1592,6 +1626,22 @@ function applyAdminConfigData(data) {
   // Optional: which playlist SOURCES must be played through the proxy, e.g.
   // "proxySources": ["FanCode", "FanCode-BD"]   (empty list = none)
   if (Array.isArray(data.proxySources)) PROXY_SOURCES = new Set(data.proxySources);
+
+  // Optional: per-playlist channel visibility, e.g.
+  // "playlistChannels": {
+  //   "BDIX Super Fast": { "mode": "all", "channels": [] },
+  //   "SHIPTV": { "mode": "only", "channels": ["T Sports", "Gazi TV"] },
+  //   "KBTV": { "mode": "exclude", "channels": ["Some Channel"] },
+  //   "SkyTop": { "mode": "none" }
+  // }
+  // modes: all (every channel) | none (no channels) | only (just the listed
+  // ones) | exclude (everything except the listed ones). Source keys match
+  // the names shown in the Servers menu, case-insensitively.
+  ADMIN_PLAYLIST_CHANNELS = new Map();
+  const pc = (data.playlistChannels && typeof data.playlistChannels === "object") ? data.playlistChannels : {};
+  Object.entries(pc).forEach(([src, rule]) => {
+    ADMIN_PLAYLIST_CHANNELS.set(String(src).toLowerCase(), normalizePlaylistChannelRule(rule));
+  });
 
   // Optional banner ads, e.g.
   // "banners": {
@@ -4243,6 +4293,7 @@ function isTsStream(url) {
   if (/bozztv\.com.+tracks/i.test(url) && url.indexOf(".m3u8") === -1) return true;
   if (/giatv-\d+/i.test(url) && url.indexOf(".m3u8") === -1) return true;
   if (/ncare\.live.+\.stream/i.test(url) && url.indexOf(".m3u8") === -1) return true;
+  if (/dvltv\.cc/i.test(url) && url.indexOf(".m3u8") === -1) return true; // BDIX Super Fast TS streams
   return false;
 }
 
