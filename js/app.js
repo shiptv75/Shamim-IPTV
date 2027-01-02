@@ -3,12 +3,8 @@
 // ============================================================
 
 const M3U_URL_SHIPTV = "https://raw.githubusercontent.com/shiptv75/SHIPTV/refs/heads/main/playlist.m3u";
-const M3U_URL_KBTV = "https://iptv-kbtvpro.vercel.app/Bangladesh/isp/best/kb.m3u8";
-const M3U_URL_NEWISP = "https://iptv-kbtvpro.vercel.app/new/isp/Bangladesh/kb.m3u";
 const M3U_URL_XNIPTV = "https://raw.githubusercontent.com/tvbd/m3uplayer/refs/heads/main/m3u/xniptv.m3u";
 const M3U_URL_NAFITV = "https://raw.githubusercontent.com/nfiptv24-max/NAFITV/refs/heads/main/Nafitv24.m3u";
-const M3U_URL_Skytop = "https://raw.githubusercontent.com/shiptv75/skytop/refs/heads/main/playlist.m3u";
-const M3U_URL_JAGOBD = "https://raw.githubusercontent.com/sm-monirulislam/jago_bd_auto_update_playlist-/refs/heads/main/jago_bd.m3u";
 const M3U_URL_BDIX = "https://raw.githubusercontent.com/iptvmaxmupro/Iptvmaxm3upro/refs/heads/main/BDIX%20SUPER%20FAST%20.m3u";
 
 // ---- Live Events playlists (rendered in their own auto-scrolling "Live Events" bar) ----
@@ -19,13 +15,9 @@ const M3U_URL_SONYLIV = "https://raw.githubusercontent.com/srhady/sonyliv_X_prim
 
 const M3U_SOURCES = [
   { url: M3U_URL_SHIPTV, type: "m3u", source: "SHIPTV" },
-  { url: M3U_URL_KBTV, type: "m3u", source: "KBTV" },
-  { url: M3U_URL_NEWISP, type: "m3u", source: "NEWISP" },
-  { url: M3U_URL_XNIPTV, type: "m3u", source: "XNIPTV" },
+   { url: M3U_URL_XNIPTV, type: "m3u", source: "XNIPTV" },
   { url: M3U_URL_NAFITV, type: "m3u", source: "NafiTV" },
-  { url: M3U_URL_Skytop, type: "m3u", source: "SkyTop" },
-  { url: M3U_URL_JAGOBD, type: "m3u", source: "JagoBD" },
-  { url: M3U_URL_FANCODE, type: "m3u", source: "FanCode" },
+   { url: M3U_URL_FANCODE, type: "m3u", source: "FanCode" },
   { url: M3U_URL_FANCODE_BD, type: "json", source: "FanCode_BD" },
   { url: M3U_URL_TAPMAD, type: "m3u", source: "TapMad" },
   { url: M3U_URL_SONYLIV, type: "m3u", source: "SonyLiv" },
